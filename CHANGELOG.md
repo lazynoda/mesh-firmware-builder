@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.9.0] - 2026-11-30
+
 ### Added
 
 - `/builds`: a page listing every build, newest first, with date and time,
@@ -30,6 +32,16 @@ All notable changes to this project are documented here. The format follows
 
 - The about page says where the builder runs now: a Hetzner server in
   Nuremberg.
+
+### Upgrading
+
+- No database migration.
+- Builder image: only `docker/build_firmware.sh` changes, so overlay it onto
+  the current image (no prewarm or Core change).
+- Rebuild and restart `web` and `worker`.
+- `/builds` stays off. To turn it on, protect that path with a password in
+  your reverse proxy first, then set `MB_BUILD_LIST_ENABLED=1` and pass it to
+  the `web` service (the shipped `compose.yml` already does).
 
 ## [1.8.0] - 2026-11-10
 
@@ -528,6 +540,7 @@ First tagged release: the version running on
 
 - AGPL-3.0-only. The firmware patches stay under GPL-3.0.
 
+[1.9.0]: https://github.com/lazynoda/mesh-firmware-builder/compare/v1.8.0...v1.9.0
 [1.8.0]: https://github.com/lazynoda/mesh-firmware-builder/compare/v1.7.0...v1.8.0
 [1.7.0]: https://github.com/lazynoda/mesh-firmware-builder/compare/v1.6.1...v1.7.0
 [1.6.1]: https://github.com/lazynoda/mesh-firmware-builder/compare/v1.6.0...v1.6.1
