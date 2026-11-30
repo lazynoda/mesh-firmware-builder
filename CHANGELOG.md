@@ -16,6 +16,11 @@ All notable changes to this project are documented here. The format follows
   The builder now pins that environment to the PlatformIO Core chosen for the
   board, which saves about three minutes on every ESP32 build.
 
+### Changed
+
+- The about page says where the builder runs now: a Hetzner server in
+  Nuremberg.
+
 ## [1.8.0] - 2026-11-10
 
 ### Changed
