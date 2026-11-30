@@ -47,6 +47,9 @@ class Config:
     ccache_volume: str = ""
     ccache_maxsize: str = "20G"
     pio_download_volume: str = ""
+    # /builds lists every build. It has no login of its own: enable it only
+    # behind a proxy that protects that path.
+    build_list_enabled: bool = False
 
 
 def load_config() -> Config:
@@ -93,6 +96,7 @@ def load_config() -> Config:
         ccache_volume=os.getenv("MB_CCACHE_VOLUME", "").strip(),
         ccache_maxsize=os.getenv("MB_CCACHE_MAXSIZE", "20G").strip(),
         pio_download_volume=os.getenv("MB_PIO_DOWNLOAD_VOLUME", "").strip(),
+        build_list_enabled=_bool_env("MB_BUILD_LIST_ENABLED", False),
     )
 
 

@@ -1123,3 +1123,180 @@ input[type="checkbox"] {
     gap: 2px;
   }
 }
+
+/* /builds: a wider main column for the table. */
+.app-main-wide {
+  max-width: 1180px;
+}
+
+.builds-intro {
+  margin: 0 0 16px;
+  font-size: 0.85rem;
+  line-height: 1.55;
+  color: var(--muted);
+}
+
+.builds-filters {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.builds-table-wrap {
+  margin-top: 12px;
+}
+
+.builds-table {
+  width: 100%;
+  border-collapse: collapse;
+  /* Fixed widths: filtering must not make the columns jump around. */
+  table-layout: fixed;
+  font-size: 0.82rem;
+}
+
+.builds-table col.col-date { width: 16%; }
+.builds-table col.col-firmware { width: 15%; }
+.builds-table col.col-version { width: 14%; }
+.builds-table col.col-board { width: 25%; }
+.builds-table col.col-options { width: 15%; }
+.builds-table col.col-status { width: 15%; }
+
+.builds-table th {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  font-family: var(--mono);
+  font-size: 0.7rem;
+  font-weight: 400;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+}
+
+.builds-table td {
+  padding: 9px 10px;
+  border-bottom: 1px solid var(--border);
+  vertical-align: middle;
+  color: var(--text);
+}
+
+.builds-table tbody tr:hover td {
+  background: rgba(94, 234, 212, 0.04);
+}
+
+.builds-table .mono {
+  font-family: var(--mono);
+  font-size: 0.75rem;
+  white-space: nowrap;
+}
+
+.builds-table .muted {
+  color: var(--muted);
+}
+
+.build-option {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: var(--radius);
+  background: rgba(125, 211, 252, 0.12);
+  color: var(--accent2);
+  font-family: var(--mono);
+  font-size: 0.7rem;
+  white-space: nowrap;
+}
+
+.build-status-cell {
+  white-space: nowrap;
+}
+
+.build-status-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* The reason sits in the table's last column: open it leftwards from the (?).
+   Centred, its hidden box would hang past the right edge and, on a phone,
+   widen the page into a sideways scroll. */
+.build-status-cell .help-pop {
+  left: auto;
+  right: -4px;
+  transform: translateX(var(--help-shift, 0px));
+  white-space: normal;
+}
+
+.build-status {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: var(--radius);
+  font-family: var(--mono);
+  font-size: 0.7rem;
+}
+
+.build-status-succeeded {
+  background: rgba(94, 234, 212, 0.12);
+  color: var(--accent);
+}
+
+.build-status-failed {
+  background: rgba(239, 68, 68, 0.12);
+  color: var(--danger);
+}
+
+.build-status-queued,
+.build-status-running {
+  background: rgba(251, 191, 36, 0.12);
+  color: var(--warn);
+}
+
+@media (max-width: 960px) {
+  .builds-filters {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+/* Phones: two filters per row, and each build becomes a card. */
+@media (max-width: 640px) {
+  .builds-filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .builds-table thead,
+  .builds-table colgroup {
+    display: none;
+  }
+  .builds-table,
+  .builds-table tbody,
+  .builds-table tr,
+  .builds-table td {
+    display: block;
+    width: 100%;
+  }
+  .builds-table tr {
+    padding: 10px 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .builds-table td {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    padding: 3px 0;
+    border-bottom: 0;
+    text-align: right;
+  }
+  .builds-table td::before {
+    content: attr(data-label);
+    font-family: var(--mono);
+    font-size: 0.68rem;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--muted);
+    text-align: left;
+  }
+  .builds-table td[colspan]::before {
+    content: none;
+  }
+  .builds-table tbody tr:hover td {
+    background: none;
+  }
+}

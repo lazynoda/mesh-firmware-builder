@@ -16,6 +16,7 @@ from .cleanup import build_is_expired, expire_build_artifact
 from .db import build_stats, get_build_by_token, initialize_database, public_build_view
 from .devices import Device, enabled_devices
 from .board_catalog import catalog_for, platformio_unavailable
+from .build_list import DATA_PLACEHOLDER, build_list, builds_json_for_html
 from .device_sync import exclusion_reason
 from .firmwares import DEFAULT_FIRMWARE_ID, FirmwareSource, get_firmware, load_firmware_catalog
 from .firmware import (
@@ -101,12 +102,17 @@ class MeshtasticBuilderHandler(BaseHTTPRequestHandler):
                 return self.serve_static("index.html", send_body=send_body)
             if path == "/about":
                 return self.serve_static("about.html", send_body=send_body)
+            if path in ("/builds", "/builds/") and self.config.build_list_enabled:
+                return self.serve_build_list(send_body=send_body)
             if path.startswith("/build/"):
                 # The permalink reuses index.html; app.js strips the form when the
                 # path carries a token and renders the build panel only.
                 validate_public_token(path.removeprefix("/build/"))
                 return self.serve_static("index.html", send_body=send_body)
             if path.startswith("/static/"):
+                # builds.html is only a template; /builds fills it in (or 404s when off).
+                if path.removeprefix("/static/") == "builds.html":
+                    return self.error_response(HTTPStatus.NOT_FOUND, "Ruta no encontrada.")
                 return self.serve_static(path.removeprefix("/static/"), send_body=send_body)
             if path == "/api/devices":
                 if not send_body:
@@ -259,6 +265,21 @@ class MeshtasticBuilderHandler(BaseHTTPRequestHandler):
             self.end_headers()
             return
         return self.json_response(payload, status=status)
+
+    def serve_build_list(self, *, send_body: bool = True) -> None:
+        """The /builds page with the list written into it (see build_list.py)."""
+        body = (self.config.root_dir / "static" / "builds.html").read_bytes()
+        body = body.replace(VERSION_PLACEHOLDER, __version__.encode("ascii"))
+        body = body.replace(DATA_PLACEHOLDER, builds_json_for_html(build_list(self.config)))
+        self.send_response(HTTPStatus.OK)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        # A snapshot of the queue: never kept by a browser or a shared cache.
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Robots-Tag", "noindex")
+        self.end_headers()
+        if send_body:
+            self.wfile.write(body)
 
     def serve_static(self, relative_name: str, *, send_body: bool = True) -> None:
         static_root = self.config.root_dir / "static"

@@ -6,6 +6,16 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `/builds`: a page listing every build, newest first, with date and time,
+  firmware, version, board, the Meshtastic® UI and JenCore + RNode options,
+  and the status. Failed builds show their reason behind a (?). Every column
+  has a filter. It shows no personal data: no node names, settings or
+  download links. It has no login of its own, so it is off unless
+  `MB_BUILD_LIST_ENABLED=1`; turn it on only behind a proxy that asks for a
+  password on that path.
+
 ### Fixed
 
 - ESP32 builds no longer fail their first compile and go through only on the

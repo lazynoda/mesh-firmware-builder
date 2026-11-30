@@ -16,6 +16,9 @@ services:
       MB_GITHUB_MAX_TAG_PAGES: ${MB_GITHUB_MAX_TAG_PAGES:-20}
       MB_AUTO_SUPPORT_LATEST_TAGS: ${MB_AUTO_SUPPORT_LATEST_TAGS:-20}
       MB_ARTIFACT_TTL_DAYS: ${MB_ARTIFACT_TTL_DAYS:-7}
+      # /builds lists every build and has no login: turn it on only behind a
+      # proxy that protects that path.
+      MB_BUILD_LIST_ENABLED: ${MB_BUILD_LIST_ENABLED:-0}
     volumes:
       - app-data:/data
 

@@ -67,7 +67,7 @@ jobs:
           python3 -c "import json; h = json.load(open('health.json')); assert h['status'] == 'ok', h; print(h)"
           version=$(python3 -c "import re; print(re.search(r'__version__ = \"([^\"]+)\"', open('meshtastic_builder/__init__.py').read())[1])")
           curl -fsS http://127.0.0.1:8080/ | grep -q "v${version}"
-          for f in app.js i18n.js prefs-import.js styles.css; do
+          for f in app.js widgets.js builds.js i18n.js prefs-import.js styles.css; do
             curl -fsS -o /dev/null "http://127.0.0.1:8080/static/$f"
           done
 

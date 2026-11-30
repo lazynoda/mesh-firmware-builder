@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="robots" content="noindex">
+    <title>Mesh Firmware Builder</title>
+    <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link
+      href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=DM+Sans:wght@300;400;600&display=swap"
+      rel="stylesheet">
+    <link rel="stylesheet" href="/static/styles.css">
+  </head>
+  <body>
+    <div class="shell">
+      <header class="app-header">
+        <a class="logo" href="/">
+          <svg viewBox="0 0 28 28" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+            <circle cx="14" cy="14" r="3" fill="currentColor" />
+            <circle cx="6" cy="6" r="2" fill="currentColor" opacity=".6" />
+            <circle cx="22" cy="6" r="2" fill="currentColor" opacity=".6" />
+            <circle cx="6" cy="22" r="2" fill="currentColor" opacity=".4" />
+            <circle cx="22" cy="22" r="2" fill="currentColor" opacity=".4" />
+            <line x1="14" y1="14" x2="6" y2="6" stroke="currentColor" stroke-width="1" opacity=".5" />
+            <line x1="14" y1="14" x2="22" y2="6" stroke="currentColor" stroke-width="1" opacity=".5" />
+            <line x1="14" y1="14" x2="6" y2="22" stroke="currentColor" stroke-width="1" opacity=".3" />
+            <line x1="14" y1="14" x2="22" y2="22" stroke="currentColor" stroke-width="1" opacity=".3" />
+          </svg>
+          <span>Mesh <em>/ Firmware builder</em></span>
+        </a>
+        <div class="header-right">
+          <div class="lang-switch" role="group" aria-label="Language">
+            <button type="button" class="lang-button" data-lang="es">ES</button>
+            <button type="button" class="lang-button" data-lang="en">EN</button>
+          </div>
+          <a class="btn" href="/" data-i18n="nav.builder"></a>
+        </div>
+      </header>
+
+      <main class="app-main app-main-wide">
+        <section class="panel">
+          <h2 data-i18n="builds.title"></h2>
+          <p class="builds-intro" data-i18n="builds.intro"></p>
+          <div class="builds-filters">
+            <label>
+              <span data-i18n="builds.colDate"></span>
+              <select id="filterDate"></select>
+            </label>
+            <label>
+              <span data-i18n="builds.colFirmware"></span>
+              <select id="filterFirmware"></select>
+            </label>
+            <label>
+              <span data-i18n="builds.colVersion"></span>
+              <select id="filterVersion"></select>
+            </label>
+            <label>
+              <span data-i18n="builds.colBoard"></span>
+              <select id="filterBoard"></select>
+            </label>
+            <label>
+              <span data-i18n="builds.colOptions"></span>
+              <select id="filterOptions"></select>
+            </label>
+            <label>
+              <span data-i18n="builds.colStatus"></span>
+              <select id="filterStatus"></select>
+            </label>
+          </div>
+          <p id="buildsCount" class="status-line" role="status"></p>
+          <div class="builds-table-wrap">
+            <table class="builds-table">
+              <colgroup>
+                <col class="col-date">
+                <col class="col-firmware">
+                <col class="col-version">
+                <col class="col-board">
+                <col class="col-options">
+                <col class="col-status">
+              </colgroup>
+              <thead>
+                <tr>
+                  <th data-i18n="builds.colDate"></th>
+                  <th data-i18n="builds.colFirmware"></th>
+                  <th data-i18n="builds.colVersion"></th>
+                  <th data-i18n="builds.colBoard"></th>
+                  <th data-i18n="builds.colOptions"></th>
+                  <th data-i18n="builds.colStatus"></th>
+                </tr>
+              </thead>
+              <tbody id="buildsBody"></tbody>
+            </table>
+          </div>
+        </section>
+      </main>
+
+      <footer class="app-footer">
+        <p data-i18n-html="footer.trademark"></p>
+        <p data-i18n-html="footer.source"></p>
+        <p class="footer-version">
+          <a href="https://github.com/lazynoda/mesh-firmware-builder/releases/tag/v__MB_VERSION__" target="_blank" rel="noreferrer">v__MB_VERSION__</a>
+        </p>
+      </footer>
+    </div>
+    <!-- Filled in by the server (build_list.py): the list lives in the page
+         itself, so this page is the only path a proxy has to protect. -->
+    <script id="buildsData" type="application/json">__MB_BUILDS_JSON__</script>
+    <script src="/static/i18n.js"></script>
+    <script src="/static/widgets.js"></script>
+    <script src="/static/builds.js"></script>
+  </body>
+</html>

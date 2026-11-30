@@ -11,9 +11,12 @@ development loop.
 | --- | --- |
 | `static/index.html` | Page shell and the step form. |
 | `static/about.html` | The `/about` page: what the service is, where it runs, retention, trust. |
+| `static/builds.html` | Template of the `/builds` page (build list); the server fills in the rows. |
 | `static/styles.css` | Design tokens, shell, panels, buttons, form controls. |
 | `static/i18n.js` | Spanish/English dictionary, `t()`, language toggle. |
+| `static/widgets.js` | Shared widgets: the combobox (`skinSelects`, `bindCombos`), the (?) help popovers (`wireHelpTips`) and `escapeHtml`. Loaded before `app.js` and `builds.js`. |
 | `static/app.js` | Form logic, `userPrefs.jsonc` generation, submit and polling. |
+| `static/builds.js` | The `/builds` page: filters and table. |
 | `static/prefs-import.js` | "Import userPrefs" dialog: parses a `userPrefs.jsonc` back into the form. |
 | `static/favicon.svg` | Shared [meshtastic.es](https://meshtastic.es) mark. |
 
@@ -58,6 +61,32 @@ Backend error messages are still Spanish only and are shown verbatim.
 there, so its own inline script does the language binding. The retention window
 is read from `/api/build-options` rather than written into the copy, so it
 cannot drift from `MB_ARTIFACT_TTL_DAYS`.
+
+## The Build List
+
+`/builds` lists every build request, newest first: date and time (Europe/Madrid),
+firmware, version, board, the step-1 options (Meshtastic® UI, JenCore + RNode)
+and the status. A failed build shows its reason behind a (?) next to the
+status, using the same `buildError.<code>` texts as the build page; hover,
+keyboard focus or a tap opens it. Each column has a filter above the table,
+skinned like every other dropdown. On a phone each build becomes a card.
+
+It carries no personal data. `meshtastic_builder/build_list.py` reads a fixed
+list of columns and never touches `prefs_jsonc` (owner names, WiFi and MQTT
+passwords, keys), `public_token` (the private download link), `error_message`
+or the build log; the failure reason is the stable error code only.
+`tests/test_build_list.py` checks that none of those reach the page.
+
+The options are read from the stored board label, which records what the user
+ticked: a fork board whose own name ends in "Hybrid" is a board, not an option.
+Branch firmwares show `x.y.z (<short commit>)` as their version, and expired
+builds count as succeeded (they produced a firmware; only the ZIP is gone).
+
+The rows are written into the page itself as JSON, with no API behind it, so
+the page is the only path to protect. It has no login of its own and is **off
+by default**: set `MB_BUILD_LIST_ENABLED=1` only behind a reverse proxy that asks
+for a password on `/builds`. When off, `/builds` answers 404. The response is
+`Cache-Control: no-store` and `noindex`.
 
 ## Deep Links
 

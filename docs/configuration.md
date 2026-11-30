@@ -15,6 +15,7 @@ Configuration is read from environment variables.
 | `MB_ARTIFACT_DIR` | `./var/artifacts` | ZIP artifact directory. |
 | `MB_JOB_DIR` | `./var/jobs` | Temporary per-build job directory. |
 | `MB_CACHE_DIR` | `./var/cache` | Cache directory for firmware metadata/templates. |
+| `MB_BUILD_LIST_ENABLED` | `0` | Serve the `/builds` page, the list of every build (no personal data, see [frontend.md](frontend.md#the-build-list)). It has no login of its own: enable it only behind a reverse proxy that protects `/builds` with a password. |
 
 ## Firmware Metadata
 
