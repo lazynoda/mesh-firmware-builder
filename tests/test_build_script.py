@@ -40,6 +40,7 @@ def fake_pio(path: Path, version: str, calls: Path, output: str, fails: int) -> 
     path.write_text(
         "#!/usr/bin/env bash\n"
         f'if [ "$1" = "--version" ]; then echo "PlatformIO Core, version {version}"; exit 0; fi\n'
+        f'echo "{version} uv=$(cat "${{UV_CONSTRAINT:-/dev/null}}" 2>/dev/null) pip=$(cat "${{PIP_CONSTRAINT:-/dev/null}}" 2>/dev/null)" >> "{calls}.pins"\n'
         f'echo "{version}" >> "{calls}"\n'
         f'n=$(grep -c . "{calls}")\n'
         f"cat <<'EOF'\n{output}\nEOF\n"
@@ -55,12 +56,15 @@ def run_compile(
     wanted: str | None = None,
     cores: tuple[str, ...] = ("6.2.0",),
     default: str = "6.1.19",
+    pins: list[str] | None = None,
 ) -> tuple[subprocess.CompletedProcess, int, list[str]]:
     """Run the PlatformIO selection and the compile block with fake Cores.
 
     `default` is the image's `pio`, `cores` the extra ones under the cores dir.
     Every run is logged with the version that ran it; the first `fails` runs fail.
-    Returns (process, number of runs, versions that ran, in order).
+    Returns (process, number of runs, versions that ran, in order). When `pins`
+    is a list, it receives one line per run: the Core and the uv/pip constraints
+    that run saw.
     """
     with tempfile.TemporaryDirectory() as tmp:
         tmp_path = Path(tmp)
@@ -81,12 +85,16 @@ def run_compile(
             + compile_block()
             + "\necho COMPILED\n"
         )
-        env = {**os.environ, "PATH": f"{tmp_path / 'bin'}:{os.environ['PATH']}"}
-        env.pop("MB_PLATFORMIO_VERSION", None)
+        env = {**os.environ, "PATH": f"{tmp_path / 'bin'}:{os.environ['PATH']}", "TMPDIR": str(tmp_path)}
+        for name in ("MB_PLATFORMIO_VERSION", "UV_CONSTRAINT", "PIP_CONSTRAINT", "PIO_CONSTRAINTS"):
+            env.pop(name, None)
         if wanted is not None:
             env["MB_PLATFORMIO_VERSION"] = wanted
         proc = subprocess.run([BASH, "-c", script], capture_output=True, text=True, timeout=30, env=env)
         ran = [line for line in calls.read_text().splitlines() if line]
+        if pins is not None:
+            pin_log = Path(f"{calls}.pins")
+            pins.extend(line for line in (pin_log.read_text() if pin_log.exists() else "").splitlines() if line)
         return proc, len(ran), ran
 
 
@@ -193,6 +201,32 @@ class PlatformioSelectionTests(unittest.TestCase):
         self.assertNotEqual(proc.returncode, 0)
         self.assertEqual(ran, [])
         self.assertIn("Invalid PlatformIO version", proc.stderr)
+
+    def test_each_run_pins_the_platform_python_to_its_own_core(self):
+        # platform-espressif32#563: the platform's child `pio run` must not pick
+        # pioarduino 6.2.0.post1, which its own `>=6.2.0` refuses.
+        pins: list[str] = []
+        proc, _calls, ran = run_compile(SUCCESS, fails=0, wanted="6.2.0", pins=pins)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(ran, ["6.2.0"])
+        self.assertEqual(pins, ["6.2.0 uv=pioarduino==6.2.0 pip=pioarduino==6.2.0"])
+        self.assertIn("pinned to pioarduino 6.2.0", proc.stdout)
+
+    def test_old_platform_core_pins_its_own_version(self):
+        pins: list[str] = []
+        proc, _calls, _ran = run_compile(SUCCESS, fails=0, wanted="6.1.19", pins=pins)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(pins, ["6.1.19 uv=pioarduino==6.1.19 pip=pioarduino==6.1.19"])
+
+    def test_moving_up_a_core_moves_the_pin_with_it(self):
+        pins: list[str] = []
+        proc, _calls, ran = run_compile(INCOMPATIBLE, fails=1, pins=pins)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(ran, ["6.1.19", "6.2.0"])
+        self.assertEqual(
+            pins,
+            ["6.1.19 uv=pioarduino==6.1.19 pip=pioarduino==6.1.19", "6.2.0 uv=pioarduino==6.2.0 pip=pioarduino==6.2.0"],
+        )
 
 
 WRAP = ROOT / "docker" / "ccache_wrap.sh"

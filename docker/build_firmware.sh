@@ -289,6 +289,26 @@ next_platformio() {
   shopt -u nullglob
 }
 
+# The Core the platform's own Python environment must run. pioarduino ESP32
+# boards with custom_sdkconfig build the ESP-IDF libraries first, then start a
+# second `pio run` from the platform's venv (/opt/platformio/penv), which its
+# penv_setup.py fills with `pioarduino>=<min>`. uv then takes the newest release,
+# 6.2.0.post1 since 2026-10-26; PlatformIO reads that as 6.2.0-post.1, older than
+# 6.2.0 in semver, so the child refuses the platform's own `>=6.2.0` with
+# IncompatiblePlatform and the build only gets through on the retry
+# (platform-espressif32#563, fixed in 55.03.313, which no firmware pins yet).
+# Pinning that venv to the Core this build already runs keeps both runs on one
+# Core, the one chosen for the board. Constraints only limit what uv/pip pick
+# when something asks for the package; they never install anything themselves.
+pin_platform_core() {
+  local version
+  version="$("${PIO_BIN}" --version | grep -oE '[0-9]+\.[0-9]+\.[0-9]+$')" || return 0
+  PIO_CONSTRAINTS="${PIO_CONSTRAINTS:-$(mktemp)}"
+  printf 'pioarduino==%s\n' "${version}" > "${PIO_CONSTRAINTS}"
+  export UV_CONSTRAINT="${PIO_CONSTRAINTS}" PIP_CONSTRAINT="${PIO_CONSTRAINTS}"
+  echo "PlatformIO: the platform's Python environment is pinned to pioarduino ${version}"
+}
+
 report_ccache() {
   [[ -n "${CCACHE_STATSLOG:-}" && -s "${CCACHE_STATSLOG}" ]] || return 0
   echo "Compiler cache for this build:"
@@ -357,6 +377,8 @@ select_platformio
 phase "compile ${PIO_ENV}"
 # Retry once: pioarduino may replace tool-scons mid-run on the first build of a
 # platform version (platform-espressif32#529). A genuine compile error fails twice.
+# Before each run the platform's Python environment is pinned to the Core that
+# runs it (pin_platform_core), or ESP32 boards would always need the retry.
 # Also between the two attempts: a platform installed during the first run can
 # bring its own tool-sreccat, which only the retry can then use.
 # Except when the linker says the image does not fit: a retry links the same
@@ -364,6 +386,7 @@ phase "compile ${PIO_ENV}"
 # And when no Core was named and the default one refuses the platform, move up
 # one Core instead of retrying the same one (see select_platformio).
 use_native_sreccat
+pin_platform_core
 pio_log="$(mktemp)"
 if ! "${PIO_BIN}" run -e "${PIO_ENV}" 2>&1 | tee "${pio_log}"; then
   if grep -qE "region [\`'\"]?[A-Za-z0-9_]+[\`'\"]? overflowed by [0-9,]+ bytes" "${pio_log}"; then
@@ -378,6 +401,7 @@ if ! "${PIO_BIN}" run -e "${PIO_ENV}" 2>&1 | tee "${pio_log}"; then
     echo "PlatformIO: the platform needs a newer Core; retrying with $("${PIO_BIN}" --version)"
   fi
   use_native_sreccat
+  pin_platform_core
   "${PIO_BIN}" run -e "${PIO_ENV}"
 fi
 rm -f "${pio_log}"

@@ -368,6 +368,22 @@ same objects again fails the same way, so it stops at once with
 `firmware_too_big` (`tests/test_build_script.py` runs that block with a fake
 `pio`).
 
+ESP32 boards with `custom_sdkconfig` run PlatformIO twice: the outer run builds
+the ESP-IDF libraries, then the platform starts a second `pio run` from its own
+Python environment (`/opt/platformio/penv`). The platform fills that
+environment with `pioarduino>=<minimum>`, so it gets the newest release on PyPI,
+not the Core the builder chose. Since 2026-10-26 that is `6.2.0.post1`, which
+PlatformIO reads as `6.2.0-post.1`, older than `6.2.0` in semver: the second run
+refuses the platform's own `>=6.2.0` with `IncompatiblePlatform` and only the
+retry gets the build through, about three minutes later
+([platform-espressif32#563](https://github.com/pioarduino/platform-espressif32/issues/563),
+fixed in 55.03.313, which no firmware pins yet). Before every `pio run` the
+entrypoint therefore writes a constraints file with
+`pioarduino==<the Core that runs>` and exports it as `UV_CONSTRAINT` and
+`PIP_CONSTRAINT`, so both runs use the same Core. Constraints only limit which
+version uv or pip pick when something installs the package; they install
+nothing themselves, so boards without that second run are unaffected.
+
 On arm64 hosts PlatformIO's `tool-sreccat` package carries a 32-bit ARM
 `srec_cat`, which a 64-bit-only image cannot run (`sh: 1: …/srec_cat: not
 found`, `Error 127`). nRF54 boards call it to write their `.hex`, so their builds

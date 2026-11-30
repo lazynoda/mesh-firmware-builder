@@ -4,6 +4,18 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- ESP32 builds no longer fail their first compile and go through only on the
+  retry. The ESP32 platform installs the newest `pioarduino` release into its
+  own Python environment for its second build step, and `6.2.0.post1` refuses
+  that same platform
+  ([platform-espressif32#563](https://github.com/pioarduino/platform-espressif32/issues/563)).
+  The builder now pins that environment to the PlatformIO Core chosen for the
+  board, which saves about three minutes on every ESP32 build.
+
 ## [1.8.0] - 2026-11-10
 
 ### Changed
