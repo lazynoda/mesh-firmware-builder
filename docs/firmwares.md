@@ -152,9 +152,9 @@ few boards: the Flasher also offers boards with no metadata in their ini
 (T-LoRa V2.1-1.8), and the builder also offers boards the firmware marks
 supported that the Flasher's list does not (T-Watch Ultra, ThinkNode M8...).
 
-Only `heltec-v4` and `nrf52_promicro_diy_tcxo` are prewarmed in the builder
-image. Any other board, from upstream or from a fork, downloads its libraries
-on its first build in each container, which is why builds need
+The builder image prewarms no board by default. Every board, from upstream or
+from a fork, downloads its libraries on its first build (later builds take them
+from the shared download volume), which is why builds need
 `MB_DOCKER_NETWORK=bridge`.
 
 ## Unavailable boards

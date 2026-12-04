@@ -292,13 +292,17 @@ short SHA as a version component rather than by date. Two tags sharing a version
 release order. Pass `MESHTASTIC_REF` explicitly when it matters which tag gets
 prewarmed; it only affects cache warmth, never which tag a build compiles.
 
-The default `PREWARM_ENVS` is `heltec-v4 nrf52_promicro_diy_tcxo`: the two most
-requested devices, covering the ESP32-S3 and nRF52 toolchains. For production
-images, pass a wider list explicitly:
+`PREWARM_ENVS` is empty by default. Prewarm runs the default `pio` (6.1.19),
+and the ESP32 platform of firmware 2.8.2 and later (`pioarduino` 55.03.312-1)
+needs Core 6.2.0, so prewarming an ESP32 env against a current tag stops the
+image build with `IncompatiblePlatform`. Builds do not need it: the first build
+of a board downloads its packages, and the shared download store and ccache
+(below) keep later builds fast. To prewarm boards whose platform accepts 6.1.19
+at that tag (nRF52, RP2040), pass them explicitly:
 
 ```bash
 docker build \
-  --build-arg PREWARM_ENVS="tbeam heltec-v3 heltec-v4 heltec-mesh-node-t114 tracker-t1000-e heltec-wsl-v3 rak4631 nrf52_promicro_diy_tcxo" \
+  --build-arg PREWARM_ENVS="rak4631 nrf52_promicro_diy_tcxo" \
   -f docker/builder.Dockerfile \
   -t meshtastic-firmware-builder:local .
 ```

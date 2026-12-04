@@ -10,8 +10,8 @@
 #
 #   docker build -f docker/builder.Dockerfile -t meshtastic-firmware-builder:local .
 #
-# That takes roughly an hour and produces an ~8 GB image, because it clones the
-# firmware repository and prewarms the PlatformIO toolchains.
+# It clones the firmware repository and installs PlatformIO. Toolchains are
+# downloaded by the first build of each board and kept in a shared volume.
 
 services:
   web:

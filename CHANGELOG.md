@@ -6,6 +6,16 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- The builder image builds again with the default arguments. Its prewarm step
+  installed the ESP32 toolchain of the newest firmware with PlatformIO Core
+  6.1.19, and from firmware 2.8.2 on that platform needs 6.2.0
+  ([#5](https://github.com/lazynoda/mesh-firmware-builder/issues/5)). Prewarm is
+  now off by default (`PREWARM_ENVS=""`): the first build of each board
+  downloads its toolchain, and the shared download and ccache volumes keep the
+  next ones fast. The docs say which boards can still be prewarmed.
+
 ## [1.9.0] - 2026-11-30
 
 ### Added

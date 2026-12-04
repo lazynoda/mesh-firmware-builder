@@ -4,7 +4,11 @@ ARG MESHTASTIC_REPO=https://github.com/meshtastic/firmware.git
 # Git ref the image is prewarmed against. "latest" resolves to the newest
 # release tag at image build time; pass a tag to pin it.
 ARG MESHTASTIC_REF=latest
-ARG PREWARM_ENVS="heltec-v4 nrf52_promicro_diy_tcxo"
+# Off by default. prewarm.sh runs the default `pio` (6.1.19), and the ESP32
+# platform of firmware 2.8.2 and later needs 6.2.0, so prewarming an ESP32 env
+# against a current tag stops the image build. Builds do not need it: the
+# shared download and ccache volumes keep later builds of a board fast.
+ARG PREWARM_ENVS=""
 # The default `pio` (the lowest Core, see below for the others).
 ARG PLATFORMIO_VERSION=6.1.19
 

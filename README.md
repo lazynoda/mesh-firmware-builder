@@ -77,7 +77,7 @@ git clone https://github.com/lazynoda/mesh-firmware-builder.git
 cd mesh-firmware-builder
 cp .env.example .env    # set MB_BASE_URL to your public URL
 
-# One-off, about an hour: clones the firmware and prewarms the toolchains.
+# One-off: clones the firmware and installs PlatformIO.
 docker build -f docker/builder.Dockerfile -t meshtastic-firmware-builder:local .
 
 docker compose -f compose.yml up -d --build

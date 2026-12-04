@@ -6,7 +6,7 @@ The image the worker runs for every real build.
 docker build -f docker/builder.Dockerfile -t meshtastic-firmware-builder:local .
 ```
 
-The image clones [meshtastic/firmware](https://github.com/meshtastic/firmware), fetches tags, installs PlatformIO, and prewarms packages for the environments in `PREWARM_ENVS`.
+The image clones [meshtastic/firmware](https://github.com/meshtastic/firmware), fetches tags, installs PlatformIO, and prewarms packages for the environments in `PREWARM_ENVS` (none by default).
 
 Two scripts, on purpose. `docker/prewarm.sh` runs once at image build time and
 owns the expensive layer; `docker/build_firmware.sh` is the runtime entrypoint
@@ -15,19 +15,22 @@ re-prewarming for an hour. Editing `docker/prewarm.sh` does cost the full
 rebuild.
 
 The Dockerfile checks out the newest release tag (`--build-arg MESHTASTIC_REF=vX.Y.Z.sha`
-to pin one) and prewarms `heltec-v4` and `nrf52_promicro_diy_tcxo`. For broader
-validation or production images, pass:
+to pin one) and prewarms nothing by default: the first build of each board
+downloads its packages, and the worker's shared download and ccache volumes keep
+the next ones fast. Prewarm runs the default `pio` (6.1.19), so only pass
+`PREWARM_ENVS` for boards whose platform accepts it at that tag. ESP32 boards on
+firmware 2.8.2 and later need Core 6.2.0 and stop the image build. For example:
 
 ```bash
 docker build \
-  --build-arg PREWARM_ENVS="tbeam heltec-v3 heltec-v4 heltec-mesh-node-t114 tracker-t1000-e heltec-wsl-v3 rak4631 nrf52_promicro_diy_tcxo" \
+  --build-arg PREWARM_ENVS="rak4631 nrf52_promicro_diy_tcxo" \
   -f docker/builder.Dockerfile \
   -t meshtastic-firmware-builder:local .
 ```
 
-PlatformIO is pinned to 6.1.19 (`--build-arg PLATFORMIO_VERSION`). 6.2.0 breaks
-ESP32-S3 builds through a tool-scons version fight with pioarduino; see
-[Worker and Builder](../docs/worker-and-builder.md#builder-image).
+The default `pio` is 6.1.19 (`--build-arg PLATFORMIO_VERSION`), and 6.2.0 sits
+in `/opt/pio-cores/6.2.0`. The worker picks one per board; see
+[Worker and Builder](../docs/worker-and-builder.md#platformio-core-per-board).
 
 Runtime builds check out the requested SHA/tag directly inside the container's
 ephemeral `/opt/firmware`, avoiding a full checkout copy per request and keeping
