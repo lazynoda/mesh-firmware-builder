@@ -53,6 +53,8 @@ const DEFAULT_CHANNEL_NAME = "SFNarrow";
 const state = {
   deviceFamilies: {},
   deviceLabels: {},
+  // PlatformIO env per board, for the "build it by hand" note.
+  deviceEnvs: {},
   // Boards the selected firmware lists but cannot build yet: id -> {reason, issue}.
   unavailableDevices: {},
   // Boards with a Meshtastic UI build in the selected firmware version.
@@ -512,6 +514,7 @@ async function loadDeviceCatalog() {
   const { devices } = await fetchJson("/api/devices");
   state.deviceFamilies = Object.fromEntries(devices.map((device) => [device.id, device.family]));
   state.deviceLabels = Object.fromEntries(devices.map((device) => [device.id, device.label]));
+  state.deviceEnvs = Object.fromEntries(devices.map((device) => [device.id, device.platformioEnv]));
   return devices;
 }
 
@@ -536,6 +539,7 @@ async function loadDevices() {
     for (const device of devices) {
       state.deviceFamilies[device.id] = device.family;
       state.deviceLabels[device.id] = device.label;
+      state.deviceEnvs[device.id] = device.platformioEnv;
       if (device.unavailable) state.unavailableDevices[device.id] = device.unavailable;
       if (device.mui) state.muiDevices.add(device.id);
       if (device.hybrid) state.hybridDevices.add(device.id);
@@ -1492,6 +1496,8 @@ function updatePrefsPreview() {
     syncFixedGps();
     const prefs = buildPrefs();
     $("prefsJsonc").value = prefsPreviewText(prefs);
+    // build-notes.js: patches, escaped values and warnings for this exact file.
+    if (typeof renderBuildNotes === "function") renderBuildNotes(prefs);
     if (state.statusIsError) {
       setStatusKey("status.ready");
     }

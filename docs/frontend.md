@@ -243,6 +243,31 @@ When a value fails validation the preview keeps its last good content and the
 status line carries the error. `submitBuild` re-runs `updatePrefsPreview` and
 aborts if it fails, so a stale preview can never be submitted.
 
+## Notes Under the Preview
+
+`#buildNotes`, a second collapsible right under the preview, lists what the
+builder does beyond compiling that file, for people who copy the preview into
+their own builds. `static/build-notes.js` builds it from the form state and the
+prefs the preview was just painted from (`updatePrefsPreview` calls
+`renderBuildNotes(prefs)`), so it always describes that exact file:
+
+- Warnings (yellow, counted in the summary): withdrawn release, board this
+  version cannot build, each source patch the worker would stage, and values
+  the builder rewrites before compiling (shell-escaped text, leading zeros,
+  text starting with `{`), with the exact line it compiles.
+- Notes: manual LoRa (preset unused, check it is legal), private data in clear
+  (WiFi password, an MQTT password other than the public default, private
+  channel keys), that these are factory defaults, and the steps to build the
+  same firmware by hand: repository, commit, file, patches, `pio run -e <env>`
+  (the `-tft`/`-hybrid` env when ticked).
+
+The rules mirror the server on purpose and are tested against it:
+`notePatches` follows `builder.stage_patches` and `compilerValue` follows
+`jsonc._value_for_compiler`; `tests/frontend/notes.test.mjs` runs the server
+functions on the same cases and fails on any difference. A new patch, a new
+value rewrite or a new page warning must be added here too, or the people who
+build by hand will not hear about it.
+
 ## Comboboxes
 
 The device picker and the free-form key picker are comboboxes, not `<select>`

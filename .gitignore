@@ -12,3 +12,4 @@ var/
 *.sqlite-wal
 .codegraph/
 .engram/
+node_modules/

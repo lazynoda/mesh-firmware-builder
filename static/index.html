@@ -415,6 +415,11 @@
               <summary data-i18n="step7.preview"></summary>
               <textarea id="prefsJsonc" name="prefsJsonc" spellcheck="false" readonly></textarea>
             </details>
+            <details id="buildNotes" class="json-preview build-notes">
+              <summary id="buildNotesSummary" data-i18n="notes.summary"></summary>
+              <p class="status-line" data-i18n="notes.intro"></p>
+              <ul id="buildNotesList"></ul>
+            </details>
             <div class="submit-row">
               <div>
                 <p class="status-line" data-i18n="step7.noEmail"></p>
@@ -486,5 +491,6 @@
     <script src="/static/widgets.js"></script>
     <script src="/static/app.js"></script>
     <script src="/static/prefs-import.js"></script>
+    <script src="/static/build-notes.js"></script>
   </body>
 </html>

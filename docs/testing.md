@@ -43,13 +43,40 @@ commands (`pio run -t compiledb`) and the same check on the real
 Refresh the fixtures when a new firmware version changes those functions or
 the flag loop: `tests/fixtures/firmware/README.md`.
 
+## Frontend option tests
+
+`tests/frontend` drives the real page (`static/index.html` and its scripts) in
+jsdom and checks that every form option lands in the `userPrefs.jsonc` preview
+with the right key and value: every region, preset, role, rebroadcast mode, GPS
+mode and signature policy, each manual LoRa field and value range, channels,
+MQTT, WiFi, Bluetooth, fixed position, admin keys, the free-form section and the
+import round trip, on upstream 2.8 and 2.7, Jentastic and Nodastic.
+`notes.test.mjs` checks the notes box under the preview: the patches it lists
+against `builder.stage_patches`, the escaped values against
+`jsonc._value_for_compiler`, and every note in Spanish and English. Every case
+is then sent through the real server path (`create_build_submission`, template
+merge, code options, fake worker) and the `userPrefs.jsonc` in the ZIP must
+equal the preview, and the radio settings must be the ones the form shows.
+
+```bash
+cd tests/frontend
+npm ci
+npm test
+```
+
+The API answers come from `tests/fixtures/frontend`, captured from the public
+instance (firmware lists, device lists, each tag's `userPrefs.jsonc`), so the
+suite needs no network. `harness.mjs` also works around one jsdom bug: it ignores
+a setter defined on a `<select>` element, which `skinSelect` relies on.
+
 ## Continuous Integration
 
 `.github/workflows/ci.yml` runs on every push to `main`, on pull requests and
 on demand. It has two jobs:
 
 - **Tests:** the unit tests on Python 3.12 (the image's version), `node --check`
-  on `static/*.js`, `bash -n` on `docker/*.sh`, and `data/*.json` must parse.
+  on `static/*.js`, the frontend option tests, `bash -n` on `docker/*.sh`, and
+  `data/*.json` must parse.
 - **Image:** `docker compose config`, builds the web image from `Dockerfile`,
   starts it and checks `/api/health`, that `/` shows the version in
   `meshtastic_builder/__init__.py`, and that the static files are served.

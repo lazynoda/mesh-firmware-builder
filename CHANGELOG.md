@@ -6,6 +6,15 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- "Notes and how to build it by hand", under the userPrefs.jsonc preview: the
+  source patches that build would get, values the builder escapes before
+  compiling (with the exact line to use), private data the file carries in
+  clear, that these are factory defaults, and the steps to build the same
+  firmware yourself. Copying the preview alone is not enough for some builds,
+  and this says what else is needed.
+
 ### Fixed
 
 - The `userPrefs.jsonc` the page shows now matches the radio the node gets.
@@ -27,6 +36,10 @@ All notable changes to this project are documented here. The format follows
   patches are applied, and the factory-default LoRa functions are preprocessed
   with those flags. They check the radio a factory reset installs on upstream
   2.7 and 2.8, Jentastic and Nodastic.
+- New tests drive the form in a headless browser and check every option
+  against the `userPrefs.jsonc` it produces, then send each case through the
+  server and check the ZIP ships that same file. They run in CI.
+
 - The builder image builds again with the default arguments. Its prewarm step
   installed the ESP32 toolchain of the newest firmware with PlatformIO Core
   6.1.19, and from firmware 2.8.2 on that platform needs 6.2.0

@@ -1,0 +1,12 @@
+{
+  "name": "mesh-firmware-builder-frontend-tests",
+  "private": true,
+  "description": "Drives static/index.html + app.js in jsdom and checks the userPrefs each form option produces.",
+  "type": "module",
+  "scripts": {
+    "test": "node --test"
+  },
+  "devDependencies": {
+    "jsdom": "26.1.0"
+  }
+}

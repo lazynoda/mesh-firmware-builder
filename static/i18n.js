@@ -154,6 +154,41 @@ const DICT = {
     "step7.title": "Revisar y solicitar",
     "step7.preview": "Ver userPrefs.jsonc generado",
     "preview.defaults": "Valores por defecto de esta version de firmware",
+    "notes.summary": "Avisos y como compilarlo a mano",
+    "notes.summaryOne": "Avisos y como compilarlo a mano (1 aviso)",
+    "notes.summaryMany": "Avisos y como compilarlo a mano ({n} avisos)",
+    "notes.intro":
+      "Lo que el builder hace ademas de compilar este fichero. Si copias el userPrefs.jsonc para compilarlo tu, revisalo: copiarlo sin mas no da el mismo firmware.",
+    "notes.revokedTitle": "Version retirada",
+    "notes.unavailableTitle": "Esta placa no se puede compilar con esta version",
+    "notes.patchTitle": "Se aplica un parche al codigo: {patch}",
+    "notes.patchLora":
+      "Esta version del firmware no lee la configuracion LoRa manual ni <code>okToMqtt</code> desde userPrefs.jsonc. Antes de compilar se aplica {patch}, que anade esas lecturas a <code>installDefaultConfig()</code> y a <code>initDefaultLoraConfig()</code>. A mano, sin el parche esos ajustes se compilan pero se ignoran: el nodo arranca con el preset.",
+    "notes.patchGps":
+      "En esta version la posicion fija no compila tal cual (<code>'info' was not declared in this scope</code>). Antes de compilar se aplica {patch}, el arreglo de upstream (PR #11825). A mano, sin el parche la compilacion falla.",
+    "notes.escapedTitle": "Valores que se escapan para compilar",
+    "notes.escaped":
+      "Estos valores llevan caracteres que el shell que lanza el compilador interpretaria (o empiezan por <code>{</code> y se compilarian como lista de bytes). El builder los compila asi, y en el ZIP y en la vista previa ves el texto original. A mano, pon estas lineas en tu userPrefs.jsonc o la compilacion fallara o el texto llegara cambiado al nodo:",
+    "notes.manualLoraTitle": "LoRa manual",
+    "notes.manualLora":
+      "El preset de modem no se usa (<code>use_preset = false</code>). Comprueba que el ancho de banda, el slot y la frecuencia sean legales en tu region antes de emitir.",
+    "notes.manualLoraNative":
+      "El preset de modem no se usa (<code>use_preset = false</code>). Esta version lee estas claves sin parches, aunque su userPrefs.jsonc no las liste. Comprueba que el ancho de banda, el slot y la frecuencia sean legales en tu region antes de emitir.",
+    "notes.secretsTitle": "Lleva datos privados",
+    "notes.secrets": "Este fichero, y el firmware que sale de el, llevan en claro {what}. No lo compartas.",
+    "notes.secretWifi": "la clave WiFi",
+    "notes.secretMqtt": "la contrasena MQTT",
+    "notes.secretChannels": "claves de canal privadas",
+    "notes.factoryTitle": "Son valores de fabrica",
+    "notes.factory":
+      "Se aplican en el primer arranque y tras cada reset de fabrica. Si flasheas encima de un nodo que ya tenia configuracion, la mayoria de ajustes se quedan como estaban: haz un reset de fabrica para aplicar estos.",
+    "notes.handTitle": "Compilarlo a mano",
+    "notes.hand": "El mismo firmware que compila el builder:",
+    "notes.handClone": "Clona {repo} y haz checkout de {sha}.",
+    "notes.handFile": "Guarda la vista previa como <code>userPrefs.jsonc</code> en la raiz del repositorio.",
+    "notes.handPatches": "Aplica {patches} con <code>git apply</code>.",
+    "notes.handEscaped": "Cambia los valores escapados del aviso de arriba.",
+    "notes.handBuild": "Compila con {command}.",
     "step7.noEmail": "No se envia ningun email. Al enviar obtendras un enlace privado: guardalo.",
     "step7.submit": "Solicitar compilacion",
     "step7.ttl": "El ZIP se borra {days} dias despues de compilarse.",
@@ -471,6 +506,41 @@ const DICT = {
     "step7.title": "Review and submit",
     "step7.preview": "Show generated userPrefs.jsonc",
     "preview.defaults": "Defaults from this firmware version",
+    "notes.summary": "Notes and how to build it by hand",
+    "notes.summaryOne": "Notes and how to build it by hand (1 warning)",
+    "notes.summaryMany": "Notes and how to build it by hand ({n} warnings)",
+    "notes.intro":
+      "What the builder does beyond compiling this file. If you copy the userPrefs.jsonc to build it yourself, read this first: copying it as is does not give you the same firmware.",
+    "notes.revokedTitle": "Withdrawn release",
+    "notes.unavailableTitle": "This board cannot be built with this version",
+    "notes.patchTitle": "A source patch is applied: {patch}",
+    "notes.patchLora":
+      "This firmware version does not read the manual LoRa settings or <code>okToMqtt</code> from userPrefs.jsonc. Before compiling, {patch} adds those reads to <code>installDefaultConfig()</code> and <code>initDefaultLoraConfig()</code>. By hand, without the patch those settings are compiled in and ignored: the node boots on its preset.",
+    "notes.patchGps":
+      "On this version a fixed position does not compile as shipped (<code>'info' was not declared in this scope</code>). Before compiling, {patch} applies upstream's own fix (PR #11825). By hand, the build fails without it.",
+    "notes.escapedTitle": "Values escaped for the compiler",
+    "notes.escaped":
+      "These values contain characters the shell that runs the compiler would interpret (or start with <code>{</code> and would compile as a byte array). The builder compiles them like this, while the ZIP and the preview show your original text. By hand, put these lines in your userPrefs.jsonc or the build fails or the text reaches the node changed:",
+    "notes.manualLoraTitle": "Manual LoRa",
+    "notes.manualLora":
+      "The modem preset is not used (<code>use_preset = false</code>). Check that the bandwidth, slot and frequency are legal in your region before transmitting.",
+    "notes.manualLoraNative":
+      "The modem preset is not used (<code>use_preset = false</code>). This version reads these keys without any patch, even though its userPrefs.jsonc does not list them. Check that the bandwidth, slot and frequency are legal in your region before transmitting.",
+    "notes.secretsTitle": "Contains private data",
+    "notes.secrets": "This file, and the firmware built from it, carry {what} in plain text. Do not share them.",
+    "notes.secretWifi": "the WiFi password",
+    "notes.secretMqtt": "the MQTT password",
+    "notes.secretChannels": "private channel keys",
+    "notes.factoryTitle": "These are factory defaults",
+    "notes.factory":
+      "They apply on first boot and after every factory reset. Flashing over a node that already has a configuration leaves most settings as they were: do a factory reset to apply these.",
+    "notes.handTitle": "Building it by hand",
+    "notes.hand": "The same firmware the builder compiles:",
+    "notes.handClone": "Clone {repo} and check out {sha}.",
+    "notes.handFile": "Save the preview as <code>userPrefs.jsonc</code> in the repository root.",
+    "notes.handPatches": "Apply {patches} with <code>git apply</code>.",
+    "notes.handEscaped": "Change the escaped values from the warning above.",
+    "notes.handBuild": "Build with {command}.",
     "step7.noEmail": "No email is sent. Submitting gives you a private link: keep it.",
     "step7.submit": "Request build",
     "step7.ttl": "The ZIP is deleted {days} days after it is built.",
