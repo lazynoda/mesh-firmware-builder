@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.10.0] - 2026-12-09
+
 ### Added
 
 - "Notes and how to build it by hand", under the userPrefs.jsonc preview: the
@@ -47,6 +49,17 @@ All notable changes to this project are documented here. The format follows
   now off by default (`PREWARM_ENVS=""`): the first build of each board
   downloads its toolchain, and the shared download and ccache volumes keep the
   next ones fast. The docs say which boards can still be prewarmed.
+
+### Upgrading
+
+- No database migration.
+- Builder image: no rebuild needed. The 2.7 LoRa fix is in
+  `docker/patches/userprefs-ext.patch`, which the worker stages into each
+  build. `builder.Dockerfile` only changes its default `PREWARM_ENVS`, which
+  matters when the image is built from scratch.
+- Rebuild and restart `web` and `worker`.
+- Nodes built with manual LoRa on firmware below 2.8.0 came up on the modem
+  preset. Rebuild and reflash them to get the manual settings.
 
 ## [1.9.0] - 2026-11-30
 
@@ -582,6 +595,7 @@ First tagged release: the version running on
 
 - AGPL-3.0-only. The firmware patches stay under GPL-3.0.
 
+[1.10.0]: https://github.com/lazynoda/mesh-firmware-builder/compare/v1.9.0...v1.10.0
 [1.9.0]: https://github.com/lazynoda/mesh-firmware-builder/compare/v1.8.0...v1.9.0
 [1.8.0]: https://github.com/lazynoda/mesh-firmware-builder/compare/v1.7.0...v1.8.0
 [1.7.0]: https://github.com/lazynoda/mesh-firmware-builder/compare/v1.6.1...v1.7.0
