@@ -189,6 +189,49 @@ class CodeOptionSubmissionTests(unittest.TestCase):
             self.assertIsNone(result["public"]["codeOptions"])
             self.assertNotIn("USERPREFS_LORACONFIG_USE_PRESET", result["row"]["prefs_jsonc"])
 
+    def test_preview_may_carry_the_macros_its_code_options_produce(self):
+        # The page writes the manual LoRa macros into prefsJsonc as real entries
+        # (before, as comments the firmware never saw). Accepted alongside the
+        # codeOptions that produce them; the server's own value still wins.
+        with tempfile.TemporaryDirectory() as tmp:
+            config = temp_config(Path(tmp))
+            initialize_database(config)
+            seed_template(config, NATIVE_TAG)
+            prefs = {
+                "USERPREFS_CONFIG_OWNER_LONG_NAME": "Test Node",
+                "USERPREFS_CONFIG_OWNER_SHORT_NAME": "TST",
+                "USERPREFS_LORACONFIG_USE_PRESET": "false",
+                "USERPREFS_LORACONFIG_BANDWIDTH": "500",
+            }
+            result = create_build_submission(
+                config,
+                {
+                    "deviceId": "tbeam",
+                    "firmwareTag": NATIVE_TAG,
+                    "prefsJsonc": json.dumps(prefs),
+                    "codeOptions": {"customLora": {"bandwidthKhz": 62}},
+                },
+            )
+            stored = json.loads(result["row"]["prefs_jsonc"])
+            self.assertEqual(stored["USERPREFS_LORACONFIG_USE_PRESET"], "false")
+            self.assertEqual(stored["USERPREFS_LORACONFIG_BANDWIDTH"], "62")
+
+            # Without the codeOptions the same keys are still refused.
+            with self.assertRaises(JsoncValidationError):
+                create_build_submission(
+                    config,
+                    {"deviceId": "tbeam", "firmwareTag": NATIVE_TAG, "prefsJsonc": json.dumps(prefs)},
+                )
+
+    def test_macro_numbers_are_written_like_the_page_writes_them(self):
+        # The ZIP must equal the preview: JavaScript prints 0 and 869.5, Python 0.0.
+        for mhz, text in ((0, "0"), (0.0, "0"), (869.5, "869.5"), (869.618, "869.618"), (868.1250, "868.125")):
+            with self.subTest(mhz=mhz):
+                _canonical, macros = validate_code_options(
+                    ROOT_DIR, {"customLora": {"overrideFrequencyMhz": mhz}}, NATIVE_TAG
+                )
+                self.assertEqual(macros["USERPREFS_LORACONFIG_OVERRIDE_FREQUENCY"], text)
+
     def test_users_cannot_set_synthetic_macros_directly(self):
         with tempfile.TemporaryDirectory() as tmp:
             config = temp_config(Path(tmp))

@@ -120,6 +120,16 @@ def _int_field(payload: dict[str, Any], key: str, spec: dict[str, Any]) -> int:
     return value
 
 
+def _macro_number(value: int | float) -> str:
+    """The number as the page writes it (JavaScript `String(Number(x))`): 0, 869.5,
+    869.618. str() would give 0.0, so the ZIP would differ from the preview."""
+    if isinstance(value, float):
+        if value.is_integer():
+            return str(int(value))
+        return f"{value:.4f}".rstrip("0").rstrip(".")
+    return str(value)
+
+
 def validate_code_options(
     root_dir: Path,
     payload: Any,
@@ -171,7 +181,7 @@ def validate_code_options(
         canonical["customLora"] = values
         macros[spec["usePresetMacro"]] = "false"
         for name, field in spec["fields"].items():
-            macros[field["macro"]] = str(values[name])
+            macros[field["macro"]] = _macro_number(values[name])
 
     if not canonical:
         return None, {}

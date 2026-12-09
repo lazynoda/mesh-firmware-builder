@@ -545,7 +545,11 @@ def validate_and_merge_userprefs(
     template for firmware that reads more channel slots than it documents.
     """
     allowed_keys = extract_userpref_keys(template_text)
-    _override_text, overrides = validate_and_normalize_userprefs(text, allowed_keys, max_bytes, max_channels)
+    # The page writes the code-option macros into prefsJsonc too, so the preview is
+    # the file that ships. They are allowed only alongside the codeOptions that
+    # produce them, and the server's copy below still wins.
+    accepted_keys = allowed_keys | set(extra_keys or {})
+    _override_text, overrides = validate_and_normalize_userprefs(text, accepted_keys, max_bytes, max_channels)
     template = parse_jsonc(template_text)
     if not isinstance(template, dict):
         raise JsoncValidationError("El template userPrefs.jsonc debe contener un objeto JSON.")

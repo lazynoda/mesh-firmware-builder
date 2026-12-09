@@ -245,7 +245,9 @@ Validation:
 - `codeOptions` keys and values must match `data/build_options.json`.
 
 Synthetic macros generated from `codeOptions` are merged last, so they cannot be
-set or overridden through `prefsJsonc`.
+set or overridden through `prefsJsonc`. `prefsJsonc` may repeat them (the page
+does, so its preview is the shipped file) only when the request carries the
+`codeOptions` that produce them; the server's values win.
 
 The submitted preferences are merged onto the selected tag's cached
 `userPrefs.jsonc` template before storage. This allows partial overrides while

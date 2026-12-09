@@ -218,14 +218,20 @@ block, so a setting is found where the page put it. `previewGroups` holds that
 order; a key missing from it still appears, under the trailing defaults block,
 so nothing can be hidden by forgetting to list it.
 
-Two things reach the firmware without being ordinary entries:
+Two things reach the firmware without coming from an ordinary control:
 
 - The template's active (uncommented) defaults. `buildPrefs` seeds them from
   `state.templateDefaults` so the preview shows them rather than the server
   silently adding them during the merge.
-- The macros the advanced options expand into, which are not template keys and
-  would be rejected as entries. They appear as JSONC comments, so the text stays
-  submittable while still disclosing them.
+- The macros the advanced options expand into (manual LoRa, and `ok_to_mqtt`
+  below 2.8.0). `buildPrefs` writes them as ordinary entries in the LoRa block,
+  never as comments: a commented line looks like a setting but the firmware
+  never sees it. The server accepts them in `prefsJsonc` only together with the
+  `codeOptions` that produce them, and its own copy wins.
+
+With manual LoRa on, the preview has no `USERPREFS_LORACONFIG_MODEM_PRESET`: the
+radio ignores the preset (`use_preset = false`) and its selector is disabled, so
+the file would otherwise name a preset the node does not use.
 
 The preview is painted by the first synchronous render, before any request
 finishes, so it is never blank while the page waits on the network. It then
@@ -308,10 +314,11 @@ error will be looked into, and questions go to @lazynoda on Telegram. Value rang
 never duplicated in JavaScript. Enabling manual LoRa configuration disables the
 modem preset selector with an inline explanation.
 
-Because these macros are not userPrefs keys, `setPref` would drop them from the
-preview. The preview instead appends them as JSONC comments inside the object, so
-what the user reads matches what the server merges and the submitted text still
-parses.
+Most of these macros are not in the tag's template, so `setPref` would drop
+them. `buildPrefs` writes them into the preview directly instead, as real
+entries, so the preview is the file that ships (see "What the Preview
+Guarantees"). The import dialog still reads the commented form older previews
+used.
 
 See [Advanced Build Options](build-options.md) for the backend half.
 

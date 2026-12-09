@@ -8,6 +8,25 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- The `userPrefs.jsonc` the page shows now matches the radio the node gets.
+  With manual LoRa (ticked by default) the preview listed the manual settings
+  as comments and still named the LongFast preset, so a copied or imported file
+  looked like a LongFast node; unticking it made the manual settings vanish
+  from view. Builds were not affected: the server always added the manual
+  settings. The preview now writes them as real entries and drops the preset
+  while manual LoRa is on, and the server accepts them alongside the options
+  that produce them. Previews saved before still import as manual LoRa.
+- Manual LoRa on firmware below 2.8.0 now survives first boot and a factory
+  reset. The source patch only set it in `installDefaultConfig()`, and right
+  after it `Channels::initDefaultLoraConfig()` put the radio back on its modem
+  preset, so those nodes came up on LongFast (or the preset the build named).
+  The patch now sets it there too; it applies to every tag from 2.6.4 to
+  2.7.26. Firmware 2.8 and newer was not affected.
+- New tests check what reaches the compiler: the userPrefs the builder stages
+  go through each firmware's own `-D` flag code and a shell, the staged
+  patches are applied, and the factory-default LoRa functions are preprocessed
+  with those flags. They check the radio a factory reset installs on upstream
+  2.7 and 2.8, Jentastic and Nodastic.
 - The builder image builds again with the default arguments. Its prewarm step
   installed the ESP32 toolchain of the newest firmware with PlatformIO Core
   6.1.19, and from firmware 2.8.2 on that platform needs 6.2.0

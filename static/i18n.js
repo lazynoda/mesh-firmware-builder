@@ -153,7 +153,6 @@ const DICT = {
 
     "step7.title": "Revisar y solicitar",
     "step7.preview": "Ver userPrefs.jsonc generado",
-    "preview.injected": "Opciones avanzadas, el servidor las inyecta al compilar:",
     "preview.defaults": "Valores por defecto de esta version de firmware",
     "step7.noEmail": "No se envia ningun email. Al enviar obtendras un enlace privado: guardalo.",
     "step7.submit": "Solicitar compilacion",
@@ -304,7 +303,7 @@ const DICT = {
       "El firmware es el original de <a href=\"https://github.com/meshtastic/firmware\" target=\"_blank\" rel=\"noreferrer\">github.com/meshtastic/firmware</a>. Casi todas las compilaciones salen sin tocar una sola linea. Hay exactamente dos casos en los que se modifica el codigo antes de compilar, y son estos:",
     "about.mod1Title": "Configuracion LoRa manual por debajo de la 2.8",
     "about.mod1":
-      "Esas versiones convierten en define cada clave de <code>userPrefs.jsonc</code>, pero luego no leen las de LoRa manual ni la de <code>okToMqtt</code>, asi que lo que pides se compila y se ignora. El parche añade los <code>#ifdef</code> que faltan en <code>installDefaultConfig()</code> para que se lean de verdad. Desde la 2.8 el firmware ya los lee solo y no se parchea nada. El formulario marca estas opciones como <em>Parche de codigo</em> cuando las activas.",
+      "Esas versiones convierten en define cada clave de <code>userPrefs.jsonc</code>, pero luego no leen las de LoRa manual ni la de <code>okToMqtt</code>, asi que lo que pides se compila y se ignora. El parche añade los <code>#ifdef</code> que faltan en las dos funciones que ponen la configuracion LoRa de fabrica (<code>installDefaultConfig()</code> y <code>initDefaultLoraConfig()</code>), asi que se aplican en el primer arranque y despues de cada reset de fabrica. Desde la 2.8 el firmware ya los lee solo y no se parchea nada. El formulario marca estas opciones como <em>Parche de codigo</em> cuando las activas.",
     "about.mod2Title": "Posicion fija en la 2.8.0",
     "about.mod2":
       "La 2.8 reorganizo NodeDB y dejo el bloque de posicion fija usando una variable que ya no existe, asi que cualquier compilacion con posicion fija se cae con <code>'info' was not declared in this scope</code>. Upstream no lo detecta porque su <code>userPrefs.jsonc</code> lleva esas claves comentadas y ese bloque nunca se compila alli. Aqui se aplica el arreglo de los propios desarrolladores de Meshtastic, <a href=\"https://github.com/meshtastic/firmware/pull/11825\" target=\"_blank\" rel=\"noreferrer\">PR #11825</a>, copiado tal cual y sin cambiarle nada. Desde la 2.8.1 el arreglo ya viene en el firmware y no se aplica nada. Por debajo de la 2.8 tampoco hace falta: ahi la posicion fija compila tal cual, y no se toca nada.",
@@ -471,7 +470,6 @@ const DICT = {
 
     "step7.title": "Review and submit",
     "step7.preview": "Show generated userPrefs.jsonc",
-    "preview.injected": "Advanced options, injected by the server at build time:",
     "preview.defaults": "Defaults from this firmware version",
     "step7.noEmail": "No email is sent. Submitting gives you a private link: keep it.",
     "step7.submit": "Request build",
@@ -621,7 +619,7 @@ const DICT = {
       "The firmware is the original from <a href=\"https://github.com/meshtastic/firmware\" target=\"_blank\" rel=\"noreferrer\">github.com/meshtastic/firmware</a>. Almost every build compiles without a single line touched. There are exactly two cases where the code is modified before compiling, and these are them:",
     "about.mod1Title": "Manual LoRa config below 2.8",
     "about.mod1":
-      "Those versions turn every <code>userPrefs.jsonc</code> key into a compiler define, but then never read the manual LoRa ones or <code>okToMqtt</code>, so what you asked for is compiled in and ignored. The patch adds the missing <code>#ifdef</code> blocks to <code>installDefaultConfig()</code> so they are actually read. From 2.8 the firmware reads them by itself and nothing is patched. The form tags these options as <em>Source patch</em> when you enable them.",
+      "Those versions turn every <code>userPrefs.jsonc</code> key into a compiler define, but then never read the manual LoRa ones or <code>okToMqtt</code>, so what you asked for is compiled in and ignored. The patch adds the missing <code>#ifdef</code> blocks to the two functions that install the factory-default LoRa config (<code>installDefaultConfig()</code> and <code>initDefaultLoraConfig()</code>), so they apply on first boot and after every factory reset. From 2.8 the firmware reads them by itself and nothing is patched. The form tags these options as <em>Source patch</em> when you enable them.",
     "about.mod2Title": "Fixed position on 2.8.0",
     "about.mod2":
       "2.8 restructured NodeDB and left the fixed-position block using a variable that no longer exists, so any build with a fixed position dies with <code>'info' was not declared in this scope</code>. Upstream never notices because their own <code>userPrefs.jsonc</code> keeps those keys commented out, so that block is never compiled there. This service applies the Meshtastic developers' own fix, <a href=\"https://github.com/meshtastic/firmware/pull/11825\" target=\"_blank\" rel=\"noreferrer\">PR #11825</a>, copied verbatim with nothing changed. From 2.8.1 the fix ships with the firmware and nothing is applied. Below 2.8 nothing is needed either: fixed position compiles as shipped and nothing is touched.",

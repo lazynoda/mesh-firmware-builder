@@ -1,0 +1,32 @@
+{
+ "meshtastic-v2.7.26": {
+  "repo": "meshtastic/firmware",
+  "sha": "54e0d8d0ab2ff56b3a9ce967e53f79e49af560fb",
+  "version": "v2.7.26.54e0d8d",
+  "firmware": "meshtastic"
+ },
+ "meshtastic-v2.7.12": {
+  "repo": "meshtastic/firmware",
+  "sha": "45f15b8fe66b42ac31b05fe06e65d54467317c7b",
+  "version": "v2.7.12.45f15b8",
+  "firmware": "meshtastic"
+ },
+ "meshtastic-v2.8.3": {
+  "repo": "meshtastic/firmware",
+  "sha": "65961e2cd524f1746e855357c1991a9d3f639892",
+  "version": "v2.8.3.65961e2",
+  "firmware": "meshtastic"
+ },
+ "jentastic-v2.8.301": {
+  "repo": "derpyspike/jentastic",
+  "sha": "68ffc0c90b5b5c97729539c803c7bf038511c71c",
+  "version": "v2.8.301",
+  "firmware": "jentastic"
+ },
+ "nodastic-dd8516f": {
+  "repo": "lazynoda/meshtastic-firmware",
+  "sha": "dd8516f9758e7be42a8c82a27bd3b08d04d1d809",
+  "version": "2.8.2",
+  "firmware": "nodastic"
+ }
+}

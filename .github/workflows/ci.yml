@@ -37,7 +37,7 @@ jobs:
         run: for f in static/*.js; do node --check "$f"; done
 
       - name: Shell scripts parse
-        run: for f in docker/*.sh; do bash -n "$f"; done
+        run: for f in docker/*.sh docker/compiler-check/*.sh; do bash -n "$f"; done
 
       - name: Data files are valid JSON
         run: for f in data/*.json; do python -m json.tool "$f" > /dev/null; done

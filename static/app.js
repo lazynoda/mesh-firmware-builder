@@ -383,7 +383,7 @@ function syncAdvancedAvailability() {
 }
 
 function syncCustomLora() {
-  const enabled = state.codeOptionsAvailable && $("customLoraEnabled").checked;
+  const enabled = customLoraActive();
   $("customLoraFields").hidden = !enabled;
   $("modemPreset").disabled = enabled;
   $("presetDisabledHint").hidden = !enabled;
@@ -1139,7 +1139,12 @@ function buildPrefs() {
   setOptionalPref(prefs, "USERPREFS_CONFIG_OWNER_SHORT_NAME", $("shortName").value);
   setPref(prefs, "USERPREFS_CONFIG_LORA_REGION", $("loraRegion").value);
   setPref(prefs, "USERPREFS_CONFIG_DEVICE_ROLE", $("deviceRole").value);
-  setPref(prefs, "USERPREFS_LORACONFIG_MODEM_PRESET", $("modemPreset").value);
+  // With manual LoRa the radio ignores the preset (use_preset = false) and its
+  // selector is disabled, so writing one would only make the file lie about the
+  // radio. Without the key the firmware keeps its own default.
+  if (!customLoraActive()) {
+    setPref(prefs, "USERPREFS_LORACONFIG_MODEM_PRESET", $("modemPreset").value);
+  }
   setPref(prefs, "USERPREFS_TZ_STRING", $("tzString").value.trim());
   setOptionalPref(prefs, "USERPREFS_LORACONFIG_TX_POWER", $("loraTxPower").value);
 
@@ -1231,6 +1236,13 @@ function buildPrefs() {
     if (row.key && value) setPref(prefs, row.key, value);
   }
 
+  // The advanced options go in as real entries, not comments: they are what the
+  // firmware gets, and the server accepts them in prefsJsonc next to the
+  // codeOptions that produce them (and writes its own copy over them).
+  for (const [key, value] of codeOptionMacros()) {
+    prefs[key] = value;
+  }
+
   return prefs;
 }
 
@@ -1260,10 +1272,16 @@ function okToMqttIsPlainPref() {
   );
 }
 
+// The manual LoRa box only counts where the page shows it: a firmware below
+// minFirmwareVersion hides it and gets the modem preset.
+function customLoraActive() {
+  return state.codeOptionsAvailable && $("customLoraEnabled").checked;
+}
+
 function buildCodeOptions() {
   if (!state.codeOptionsAvailable) return null;
   const options = okToMqttIsPlainPref() ? {} : { okToMqtt: $("okToMqtt").checked };
-  if ($("customLoraEnabled").checked) {
+  if (customLoraActive()) {
     options.customLora = {
       bandwidthKhz: Number($("loraBandwidth").value),
       spreadFactor: Number($("loraSpreadFactor").value),
@@ -1334,8 +1352,9 @@ function queueDetail(status, queue) {
   return "";
 }
 
-// The advanced options are not userPrefs keys: the server expands them into these
-// macros and merges them after the user overrides. Show them so the preview is honest.
+// The macros the advanced options expand into, the same ones the server derives
+// from codeOptions (code_options.validate_code_options). buildPrefs() writes them
+// into the preview as ordinary entries, so the preview is the file that ships.
 function codeOptionMacros() {
   const options = buildCodeOptions();
   const spec = state.buildOptions;
@@ -1357,6 +1376,7 @@ function codeOptionMacros() {
 // keys nobody chose (this firmware's own defaults) last.
 function previewGroups(prefs) {
   const nativeOkToMqtt = state.buildOptions ? state.buildOptions.okToMqtt.nativeMacro : null;
+  const loraMacros = codeOptionMacroNames().filter((key) => key !== nativeOkToMqtt);
   const ordered = [
     ["step2.title", ["USERPREFS_CONFIG_OWNER_LONG_NAME", "USERPREFS_CONFIG_OWNER_SHORT_NAME", "USERPREFS_TZ_STRING"]],
     [
@@ -1367,6 +1387,7 @@ function previewGroups(prefs) {
         "USERPREFS_LORACONFIG_TX_POWER",
         "USERPREFS_CONFIG_LORA_IGNORE_MQTT",
         nativeOkToMqtt,
+        ...loraMacros,
       ],
     ],
     [
@@ -1459,14 +1480,6 @@ function prefsPreviewText(prefs) {
     for (const [key, value] of group.entries) {
       written += 1;
       lines.push(`  ${JSON.stringify(key)}: ${JSON.stringify(String(value))}${written < total ? "," : ""}`);
-    }
-  }
-  const macros = codeOptionMacros();
-  if (macros.length) {
-    lines.push("");
-    lines.push(`  // ${t("preview.injected")}`);
-    for (const [key, value] of macros) {
-      lines.push(`  // ${JSON.stringify(key)}: ${JSON.stringify(value)}`);
     }
   }
   lines.push("}");

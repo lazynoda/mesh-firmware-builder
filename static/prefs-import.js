@@ -351,6 +351,13 @@ function importMismatches({ prefs, macros }) {
   for (const [key, value] of Object.entries(prefs)) {
     if (IMPORT_SKIPPED_KEYS.has(key)) continue;
     if (!state.templateKeys.has(key) && !isExtraChannelKey(key)) continue;
+    // With manual LoRa the page leaves the preset out of the file on purpose
+    // (the radio ignores it); files saved before that still carry one. It is
+    // kept in the disabled selector, so compare it there.
+    if (key === "USERPREFS_LORACONFIG_MODEM_PRESET" && customLoraActive()) {
+      if ($("modemPreset").value !== value) mismatched.push(shortPrefKey(key));
+      continue;
+    }
     if (/^USERPREFS_CHANNEL_(\d+)_/.test(key) && Number(key.match(/^USERPREFS_CHANNEL_(\d+)_/)[1]) >= state.maxChannels) continue;
     if (!(key in built) || normalizeForCompare(built[key]) !== normalizeForCompare(value)) {
       mismatched.push(shortPrefKey(key));

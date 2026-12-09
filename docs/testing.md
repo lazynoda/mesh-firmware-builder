@@ -8,6 +8,41 @@ python3 -B -m unittest discover -s tests
 
 `-B` avoids writing `__pycache__` directories during local verification.
 
+## What the compiler gets
+
+`tests/test_compiler_flags.py` checks the step after the staged
+`userPrefs.jsonc`, on the firmware code itself. `tests/fixtures/firmware` keeps,
+per firmware commit (upstream 2.7.12, 2.7.26 and 2.8.3, Jentastic 2.8.301,
+Nodastic), the two functions that install the factory-default LoRa config
+(`NodeDB::installDefaultConfig`, `Channels::initDefaultLoraConfig`) and the loop
+in `bin/platformio-custom.py` that turns userPrefs into `-D` flags.
+`tests/compiler_chain.py` replays the chain:
+
+1. The prefs go through the real submission code (`validate_code_options`,
+   `validate_and_merge_userprefs`, `prefs_for_compiler`) and `stage_patches`.
+2. That commit's own flag loop builds the `-D` flags, with PlatformIO's
+   `StringifyMacro` and SCons' `quote_spaces`, and `dash` runs them: the
+   result is the argv the compiler gets.
+3. The staged patches are applied with `git apply`, as `build_firmware.sh`
+   does, and both functions are preprocessed with those flags (`g++ -E`).
+4. The tests read the last value each LoRa field gets: what a first boot or a
+   factory reset installs.
+
+They check that every staged key reaches the compiler with its value, that
+manual LoRa survives a factory reset on every firmware, that a preset build
+keeps its preset, OK-to-MQTT, that the patch is staged below 2.8 only, and that
+2.7 without the `Channels.cpp` hunk falls back to the preset (the bug that hunk
+fixes). They need `git`, `dash` and `g++`, and skip without them.
+
+This is not a real build. Before shipping a change to a patch or to how prefs
+reach the compiler, also run `docker/compiler-check` on the builder host: real
+builds through the worker's own `build-firmware`, then the real compile
+commands (`pio run -t compiledb`) and the same check on the real
+`Channels.cpp`/`NodeDB.cpp` (see its README).
+
+Refresh the fixtures when a new firmware version changes those functions or
+the flag loop: `tests/fixtures/firmware/README.md`.
+
 ## Continuous Integration
 
 `.github/workflows/ci.yml` runs on every push to `main`, on pull requests and
