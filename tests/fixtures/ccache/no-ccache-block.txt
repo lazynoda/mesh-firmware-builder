@@ -1,0 +1,7 @@
+Linking .pio/build/tbeam/firmware.elf
+Retrieving maximum program size .pio/build/tbeam/firmware.elf
+Checking size .pio/build/tbeam/firmware.elf
+Building .pio/build/tbeam/firmware.bin
+========================= [SUCCESS] Took 812.04 seconds =========================
+No compiler cache configured; full compile.
+##### phase: package #####

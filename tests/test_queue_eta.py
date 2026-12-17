@@ -7,7 +7,7 @@ from pathlib import Path
 
 from meshtastic_builder.app import MeshtasticBuilderHandler
 from meshtastic_builder.config import load_config
-from meshtastic_builder.db import connection, create_build_request, get_build_by_token, utc_now
+from meshtastic_builder.db import connection, create_build_request, get_build_by_token, upsert_warm_mark, utc_now
 from meshtastic_builder.queue_eta import DEFAULT_SECONDS, queue_view
 
 FAMILIES = {"nrf52": "nrf52840", "rak4631": "nrf52840", "heltec-v3": "esp32s3", "tbeam": "esp32"}
@@ -34,13 +34,24 @@ class QueueEtaTests(unittest.TestCase):
     def tearDown(self):
         self._tmp.cleanup()
 
-    def add(self, env, status, *, created_ago_min, started_ago_min=None, duration_min=None):
+    def add(
+        self,
+        env,
+        status,
+        *,
+        created_ago_min,
+        started_ago_min=None,
+        duration_min=None,
+        firmware_id="meshtastic",
+        firmware_sha="a" * 40,
+    ):
         row = create_build_request(
             self.config,
             device_id=env,
             platformio_env=env,
+            firmware_id=firmware_id,
             firmware_tag="v2.8.1",
-            firmware_sha="a" * 40,
+            firmware_sha=firmware_sha,
             prefs_jsonc='{"USERPREFS_CONFIG_OWNER_LONG_NAME": "x"}\n',
         )
         created = self.now - timedelta(minutes=created_ago_min)
@@ -169,7 +180,168 @@ class QueueEtaTests(unittest.TestCase):
         self.add("heltec-v3", "running", created_ago_min=5, started_ago_min=4)
         mine = self.add("nrf52", "queued", created_ago_min=1)
         view = self.view(mine)
-        self.assertEqual(set(view), {"ahead", "estimateSeconds", "estimateBasis", "remainingSeconds"})
+        self.assertEqual(
+            set(view),
+            {"ahead", "estimateSeconds", "estimateBasis", "estimateCache", "remainingSeconds"},
+        )
+
+    def test_separates_cold_and_warm_estimates_by_firmware_sha_and_env(self):
+        sha1 = "1" * 40
+        sha2 = "2" * 40
+        # Seed a cold build (24 min) followed by a warm build (4 min) on sha1.
+        self.add("tbeam", "succeeded", created_ago_min=200, started_ago_min=200, duration_min=24, firmware_sha=sha1)
+        self.add("tbeam", "succeeded", created_ago_min=150, started_ago_min=150, duration_min=4, firmware_sha=sha1)
+
+        # Same triple again -> warm (4 min).
+        warm_q = self.add("tbeam", "queued", created_ago_min=2, firmware_sha=sha1)
+        warm_view = self.view(warm_q)
+        self.assertEqual(warm_view["estimateCache"], "warm")
+        self.assertEqual(warm_view["estimateSeconds"], 4 * 60)
+        self.assertEqual(warm_view["estimateBasis"], "board")
+
+        # Different SHA, firmware or board -> cold (24 min for tbeam).
+        cold_sha = self.add("tbeam", "queued", created_ago_min=1, firmware_sha=sha2)
+        self.assertEqual(self.view(cold_sha)["estimateCache"], "cold")
+        self.assertEqual(self.view(cold_sha)["estimateSeconds"], 24 * 60)
+
+        cold_fw = self.add("tbeam", "queued", created_ago_min=1, firmware_id="jentastic", firmware_sha=sha1)
+        self.assertEqual(self.view(cold_fw)["estimateCache"], "cold")
+        self.assertEqual(self.view(cold_fw)["estimateSeconds"], 24 * 60)
+
+        # Expired builds of a triple also count as having warmed the cache.
+        sha3 = "3" * 40
+        self.add("tbeam", "expired", created_ago_min=90, started_ago_min=90, duration_min=26, firmware_sha=sha3)
+        after_expired = self.add("tbeam", "queued", created_ago_min=0, firmware_sha=sha3)
+        self.assertEqual(self.view(after_expired)["estimateCache"], "warm")
+        self.assertEqual(self.view(after_expired)["estimateSeconds"], 4 * 60)
+
+    def test_warm_marks_classify_queued_running_and_history_samples(self):
+        sha_warm = "b" * 40
+        sha_other = "c" * 40
+        marked_time = (self.now - timedelta(minutes=100)).isoformat()
+        upsert_warm_mark(self.config, "meshtastic", sha_warm, "tbeam", marked_at=marked_time)
+
+        # A build started after the warm mark is itself a warm history sample (5 min),
+        # while an unmarked triple's first build is a cold history sample (28 min).
+        self.add("tbeam", "succeeded", created_ago_min=80, started_ago_min=80, duration_min=5, firmware_sha=sha_warm)
+        self.add("tbeam", "succeeded", created_ago_min=60, started_ago_min=60, duration_min=28, firmware_sha=sha_other)
+
+        sha_marked_only = "d" * 40
+        upsert_warm_mark(
+            self.config,
+            "meshtastic",
+            sha_marked_only,
+            "tbeam",
+            marked_at=(self.now - timedelta(minutes=10)).isoformat(),
+        )
+        queued = self.add("tbeam", "queued", created_ago_min=1, firmware_sha=sha_marked_only)
+        self.assertEqual(self.view(queued)["estimateCache"], "warm")
+        self.assertEqual(self.view(queued)["estimateSeconds"], 5 * 60)
+
+        # A running build that started BEFORE its warm_mark was recorded stays cold.
+        sha_late_mark = "e" * 40
+        running = self.add("tbeam", "running", created_ago_min=15, started_ago_min=12, firmware_sha=sha_late_mark)
+        upsert_warm_mark(
+            self.config,
+            "meshtastic",
+            sha_late_mark,
+            "tbeam",
+            marked_at=(self.now - timedelta(minutes=2)).isoformat(),
+        )
+        self.assertEqual(self.view(running)["estimateCache"], "cold")
+        self.assertEqual(self.view(running)["estimateSeconds"], 28 * 60)
+
+    def test_queued_or_running_ahead_of_same_triple_makes_later_queued_build_warm(self):
+        sha_known = "1" * 40
+        sha_new = "f" * 40
+        # Seed cold (25 min) and warm (4 min) samples for tbeam.
+        self.add("tbeam", "succeeded", created_ago_min=200, started_ago_min=200, duration_min=25, firmware_sha=sha_known)
+        self.add("tbeam", "succeeded", created_ago_min=150, started_ago_min=150, duration_min=4, firmware_sha=sha_known)
+
+        first = self.add("tbeam", "queued", created_ago_min=3, firmware_sha=sha_new)
+        second = self.add("tbeam", "queued", created_ago_min=2, firmware_sha=sha_new)
+
+        v1 = self.view(first)
+        v2 = self.view(second)
+        self.assertEqual(v1["estimateCache"], "cold")
+        self.assertEqual(v1["estimateSeconds"], 25 * 60)
+        self.assertEqual(v2["estimateCache"], "warm")
+        self.assertEqual(v2["estimateSeconds"], 4 * 60)
+        self.assertEqual(v2["remainingSeconds"], (25 + 4) * 60)
+
+        # A running build of a fresh triple is cold itself, and warms a queued build behind it.
+        sha_run = "9" * 40
+        run_row = self.add("tbeam", "running", created_ago_min=6, started_ago_min=5, firmware_sha=sha_run)
+        behind_run = self.add("tbeam", "queued", created_ago_min=1, firmware_sha=sha_run)
+        self.assertEqual(self.view(run_row)["estimateCache"], "cold")
+        self.assertEqual(self.view(behind_run)["estimateCache"], "warm")
+
+    def test_fallback_chain_prefers_same_cache_class_across_board_family_and_all_before_unclassified(self):
+        sha_a = "a" * 40
+        sha_b = "b" * 40
+        # Empty DB -> cold default (15 min).
+        target = self.add("rak4631", "queued", created_ago_min=0, firmware_sha=sha_b)
+        self.assertEqual(self.view(target), {
+            "ahead": 0,
+            "estimateSeconds": DEFAULT_SECONDS,
+            "estimateBasis": "default",
+            "estimateCache": "cold",
+            "remainingSeconds": DEFAULT_SECONDS,
+        })
+
+        # Seed ONLY warm samples by pre-marking sha_a warm before they ran:
+        # rak4631 warm=3m, nrf52 warm=4m, heltec-v3 warm=9m.
+        marked = (self.now - timedelta(minutes=500)).isoformat()
+        for env in ("rak4631", "nrf52", "heltec-v3"):
+            upsert_warm_mark(self.config, "meshtastic", sha_a, env, marked_at=marked)
+        # Unclassified chain now has heltec-v3 (all=9m), then nrf52 (family=4m), then rak4631 (board=3m)
+        # while target is COLD and zero cold samples exist anywhere!
+        self.add("heltec-v3", "succeeded", created_ago_min=400, started_ago_min=400, duration_min=9, firmware_sha=sha_a)
+        self.assertEqual((self.view(target)["estimateSeconds"], self.view(target)["estimateBasis"]), (9 * 60, "all"))
+        self.add("nrf52", "succeeded", created_ago_min=390, started_ago_min=390, duration_min=4, firmware_sha=sha_a)
+        self.assertEqual((self.view(target)["estimateSeconds"], self.view(target)["estimateBasis"]), (4 * 60, "family"))
+        self.add("rak4631", "succeeded", created_ago_min=380, started_ago_min=380, duration_min=3, firmware_sha=sha_a)
+        self.assertEqual((self.view(target)["estimateSeconds"], self.view(target)["estimateBasis"]), (3 * 60, "board"))
+
+        # Now add a COLD sample on heltec-v3 (32m): cold `all` beats unclassified `board`!
+        self.add("heltec-v3", "succeeded", created_ago_min=300, started_ago_min=300, duration_min=32, firmware_sha="1" * 40)
+        self.assertEqual((self.view(target)["estimateSeconds"], self.view(target)["estimateBasis"]), (32 * 60, "all"))
+
+        # Add a COLD sample on nrf52 (11m, same nrf52840 family as rak4631): cold `family` beats cold `all` and unclassified `board`!
+        self.add("nrf52", "succeeded", created_ago_min=290, started_ago_min=290, duration_min=11, firmware_sha="2" * 40)
+        self.assertEqual((self.view(target)["estimateSeconds"], self.view(target)["estimateBasis"]), (11 * 60, "family"))
+
+        # Add a COLD sample on rak4631 itself (13m): cold `board` wins!
+        self.add("rak4631", "succeeded", created_ago_min=280, started_ago_min=280, duration_min=13, firmware_sha="3" * 40)
+        self.assertEqual((self.view(target)["estimateSeconds"], self.view(target)["estimateBasis"]), (13 * 60, "board"))
+
+        # And a WARM target walks warm `all` -> warm `family` -> warm `board`:
+        warm_only_board = self.add("unknown-fork-board", "queued", created_ago_min=0, firmware_sha="4" * 40)
+        upsert_warm_mark(
+            self.config,
+            "meshtastic",
+            "4" * 40,
+            "unknown-fork-board",
+            marked_at=(self.now - timedelta(minutes=10)).isoformat(),
+        )
+        # Warm samples are [3, 4, 9] -> median 4 min, basis "all".
+        self.assertEqual(
+            (self.view(warm_only_board)["estimateCache"], self.view(warm_only_board)["estimateSeconds"], self.view(warm_only_board)["estimateBasis"]),
+            ("warm", 4 * 60, "all"),
+        )
+
+    def test_sample_window_is_kept_independently_per_cache_class(self):
+        sha_first = "1" * 40
+        # 1 cold build (22 min), followed by 12 warm builds (2 min) of the same board.
+        self.add("nrf52", "succeeded", created_ago_min=500, started_ago_min=500, duration_min=22, firmware_sha=sha_first)
+        for idx in range(12):
+            ago = 400 - idx * 10
+            self.add("nrf52", "succeeded", created_ago_min=ago, started_ago_min=ago, duration_min=2, firmware_sha=sha_first)
+
+        # A new cold build still sees the cold sample (22 min), not evicted by the 12 warm ones.
+        cold_next = self.add("nrf52", "queued", created_ago_min=0, firmware_sha="2" * 40)
+        self.assertEqual(self.view(cold_next)["estimateCache"], "cold")
+        self.assertEqual(self.view(cold_next)["estimateSeconds"], 22 * 60)
 
 
 class RecordingHandler(MeshtasticBuilderHandler):

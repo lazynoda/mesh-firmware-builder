@@ -1,0 +1,15 @@
+Linking .pio/build/tbeam/firmware.elf
+Retrieving maximum program size .pio/build/tbeam/firmware.elf
+Checking size .pio/build/tbeam/firmware.elf
+Building .pio/build/tbeam/firmware.bin
+========================= [SUCCESS] Took 168.40 seconds =========================
+Compiler cache for this build:
+Cacheable calls:   2784 / 2810 (99.07%)
+  Hits:            2768 / 2784 (99.43%)
+    Direct:        2329 / 2768 (84.14%)
+    Preprocessed:   439 / 2768 (15.86%)
+  Misses:            16 / 2784 ( 0.57%)
+Uncacheable calls:   26 / 2810 ( 0.93%)
+Local storage:
+  Cache size (GB):    2.9 /   20.0 (14.44%)
+##### phase: package #####

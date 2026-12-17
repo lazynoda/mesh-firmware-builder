@@ -115,7 +115,15 @@ poll:
 - when the server returns `remainingSeconds: null` (queue looks stuck), only
   the position is shown, with no time.
 
-Times are rounded up to the minute and prefixed with `~`.
+Times are rounded up to the minute and prefixed with `~`. The server estimates
+warm builds (same firmware, commit and board already built, marked warm, or
+queued/running ahead) separately from cold ones.
+
+Once a build has succeeded and reported compiler cache totals (`cacheTotal > 0`),
+the status line shows how much came from ccache (`"{n} % reutilizado de builds
+anteriores"` / `"{n}% reused from earlier builds"` when `cacheHits > 0`, or
+`"Primera build de esta placa y versión"` / `"First build of this board and
+version"` when `cacheHits == 0`; nothing when `null` or `0`).
 
 ## Version selector
 

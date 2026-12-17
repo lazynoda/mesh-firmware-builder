@@ -6,6 +6,17 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Succeeded builds now record their ccache reuse (`cacheHits` / `cacheTotal` on
+  `GET /api/builds/<token>`) and show on the build page how much was reused from
+  earlier builds (or that it was the first build of that board and version).
+  Queue ETAs now distinguish warm and cold builds (`estimateCache` in `queue`),
+  and `python -m meshtastic_builder mark-warm <firmware_id> <firmware_sha>
+  <platformio_env>` records pre-warmed boards without creating build rows or
+  changing `/api/health`
+  ([#4](https://github.com/lazynoda/mesh-firmware-builder/issues/4)).
+
 ### Changed
 
 - Searching in the device picker now also matches each board's id and PlatformIO

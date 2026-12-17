@@ -115,6 +115,7 @@ to the build pipeline still need a real build on the VM.
 - No compile retry after a flash/RAM overflow.
 - Device picker search matching board id and PlatformIO environment while keeping other comboboxes label-only.
 - Jentastic event-channel position block requiring a 16- or 32-byte channel 0 PSK (form, API and compiler static-assertion classifier).
+- Per-build ccache reuse parsing, build page display, `mark-warm` CLI / `warm_marks` table, DB column migration and warm/cold queue ETAs.
 
 ## Test Files
 
@@ -123,6 +124,7 @@ to the build pipeline still need a real build on the VM.
 - `tests/test_build_failures.py`
 - `tests/test_build_script.py` (the compile step of `docker/build_firmware.sh`, with a fake `pio`)
 - `tests/test_builder.py`
+- `tests/test_ccache_and_warm.py`
 - `tests/test_cleanup.py`
 - `tests/test_code_options.py`
 - `tests/test_devices.py`
@@ -130,6 +132,7 @@ to the build pipeline still need a real build on the VM.
 - `tests/test_firmware_versions.py`
 - `tests/test_health.py`
 - `tests/test_jsonc.py`
+- `tests/test_queue_eta.py`
 - `tests/test_security.py`
 - `tests/test_submissions.py`
 

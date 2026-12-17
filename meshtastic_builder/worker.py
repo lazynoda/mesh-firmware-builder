@@ -6,7 +6,7 @@ import time
 import traceback
 
 from .build_failures import CODE_INTERNAL, BuildFailure, classify_build_log, failure_summary
-from .builder import run_build
+from .builder import parse_ccache_stats, run_build
 from .cleanup import expire_old_artifacts
 from .config import Config, ensure_directories, load_config
 from .db import (
@@ -28,6 +28,7 @@ def process_one(config: Config, worker_id: str) -> bool:
     print(f"Claimed build {token} for {build['platformio_env']} at {build['firmware_tag']}")
     try:
         artifact = run_build(config, build)
+        ccache_hits, ccache_total = parse_ccache_stats(artifact.log)
         mark_build_success(
             config,
             int(build["id"]),
@@ -35,6 +36,8 @@ def process_one(config: Config, worker_id: str) -> bool:
             artifact_sha256=artifact.sha256,
             artifact_size_bytes=artifact.size_bytes,
             build_log=artifact.log,
+            ccache_hits=ccache_hits,
+            ccache_total=ccache_total,
         )
         print(f"Build {token} succeeded: {artifact.path}")
         return True

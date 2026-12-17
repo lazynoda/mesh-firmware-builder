@@ -15,7 +15,7 @@ from .app import run_server
 from .device_sync import run_sync
 from .firmwares import list_firmwares
 from .cleanup import expire_old_artifacts
-from .db import initialize_database
+from .db import initialize_database, upsert_warm_mark
 from .config import load_config
 from .worker import run_worker
 
@@ -64,6 +64,13 @@ def _dispatch() -> None:
     build_log.add_argument("--tail-lines", type=int, default=40)
     docker_status_parser = sub.add_parser("docker-status")
     docker_status_parser.add_argument("--timeout-seconds", type=int, default=10)
+    mark_warm = sub.add_parser(
+        "mark-warm",
+        help="Record that ccache is already warm for one firmware commit and PlatformIO env.",
+    )
+    mark_warm.add_argument("firmware_id")
+    mark_warm.add_argument("firmware_sha")
+    mark_warm.add_argument("platformio_env")
     worker = sub.add_parser("worker")
     worker.add_argument("--once", action="store_true")
     args = parser.parse_args()
@@ -119,6 +126,9 @@ def _dispatch() -> None:
             print(str(status["stderr"]).strip())
         if not status["ok"]:
             raise SystemExit(1)
+    elif args.command == "mark-warm":
+        mark = upsert_warm_mark(config, args.firmware_id, args.firmware_sha, args.platformio_env)
+        print(f"{mark['firmware_id']}\t{mark['firmware_sha']}\t{mark['platformio_env']}\t{mark['marked_at']}")
     elif args.command == "worker":
         run_worker(config, once=args.once)
 

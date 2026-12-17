@@ -232,6 +232,8 @@ const DICT = {
     "result.downloadZip": "Descargar ZIP",
     "result.failed": "La compilacion fallo",
     "result.expired": "El ZIP ha caducado.",
+    "result.cacheReused": "{n} % reutilizado de builds anteriores",
+    "result.cacheFirst": "Primera build de esta placa y versión",
 
     "status.loadingTags": "Cargando tags...",
     "status.refreshingTags": "Actualizando tags...",
@@ -590,6 +592,8 @@ const DICT = {
     "result.downloadZip": "Download ZIP",
     "result.failed": "The build failed",
     "result.expired": "The ZIP has expired.",
+    "result.cacheReused": "{n}% reused from earlier builds",
+    "result.cacheFirst": "First build of this board and version",
 
     "status.loadingTags": "Loading tags...",
     "status.refreshingTags": "Refreshing tags...",

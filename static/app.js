@@ -1367,13 +1367,24 @@ function statusIconHtml(status) {
   );
 }
 
-function renderBuildStatus(status, queue = null) {
+function buildCacheDetail(build) {
+  if (!build || typeof build !== "object") return "";
+  const total = build.cacheTotal;
+  const hits = build.cacheHits;
+  if (!Number.isInteger(total) || total <= 0 || !Number.isInteger(hits) || hits < 0) return "";
+  if (hits > 0) {
+    return t("result.cacheReused", { n: Math.floor((100 * hits) / total) });
+  }
+  return t("result.cacheFirst");
+}
+
+function renderBuildStatus(status, queue = null, build = null) {
   const el = $("buildStatus");
   // The column is CHECK-constrained server side, but this string ends up in a
   // class name and next to innerHTML, so only render states we know.
   const known = Object.hasOwn(STATUS_ICONS, status) ? status : "queued";
   el.dataset.state = known;
-  const detail = queueDetail(known, queue);
+  const detail = queueDetail(known, queue) || buildCacheDetail(build);
   el.innerHTML =
     `${statusIconHtml(known)}<span>${escapeHtml(t(`buildStatus.${known}`))}</span>` +
     (detail ? `<span class="queue-info">${escapeHtml(detail)}</span>` : "");
@@ -1625,7 +1636,7 @@ function describeBuildFirmware(build) {
 function showBuild(build) {
   state.lastBuild = build;
   $("result").hidden = false;
-  renderBuildStatus(build.status, state.lastQueue);
+  renderBuildStatus(build.status, state.lastQueue, build);
   $("buildNode").textContent = build.ownerLongName || "-";
   $("buildShortName").textContent = build.ownerShortName || "-";
   $("buildDevice").textContent = build.deviceLabel || state.deviceLabels?.[build.deviceId] || build.deviceId;

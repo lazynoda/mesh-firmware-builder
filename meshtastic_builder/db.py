@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import sqlite3
 from contextlib import closing, contextmanager
 from datetime import datetime, timedelta, timezone
@@ -10,6 +11,7 @@ from collections.abc import Iterator
 from typing import Any
 
 from .config import Config, ensure_directories, load_config
+from .firmwares import list_firmwares
 from .security import generate_public_token
 
 
@@ -58,10 +60,22 @@ CREATE TABLE IF NOT EXISTS build_requests (
   error_code TEXT,
   build_log TEXT,
   worker_id TEXT,
+  ccache_hits INTEGER,
+  ccache_total INTEGER,
   created_at TEXT NOT NULL,
   started_at TEXT,
   finished_at TEXT,
   expires_at TEXT
+);
+
+-- Pre-warmed compiler cache entries recorded by an operator (`mark-warm`),
+-- without creating synthetic build_requests rows.
+CREATE TABLE IF NOT EXISTS warm_marks (
+  firmware_id TEXT NOT NULL,
+  firmware_sha TEXT NOT NULL,
+  platformio_env TEXT NOT NULL,
+  marked_at TEXT NOT NULL,
+  PRIMARY KEY (firmware_id, firmware_sha, platformio_env)
 );
 
 -- The boards one commit of one firmware offers. Written once per commit: a
@@ -160,6 +174,10 @@ def initialize_database(config: Config | None = None) -> None:
             conn.execute("ALTER TABLE build_requests ADD COLUMN firmware_version TEXT")
         if "device_label" not in columns:
             conn.execute("ALTER TABLE build_requests ADD COLUMN device_label TEXT")
+        if "ccache_hits" not in columns:
+            conn.execute("ALTER TABLE build_requests ADD COLUMN ccache_hits INTEGER")
+        if "ccache_total" not in columns:
+            conn.execute("ALTER TABLE build_requests ADD COLUMN ccache_total INTEGER")
         if "email" in columns:
             try:
                 conn.execute("ALTER TABLE build_requests DROP COLUMN email")
@@ -384,6 +402,8 @@ def public_build_view(row: dict[str, Any]) -> dict[str, Any]:
         "expiresAt": row["expires_at"],
         "artifactSha256": row["artifact_sha256"],
         "artifactSizeBytes": row["artifact_size_bytes"],
+        "cacheHits": int(row["ccache_hits"]) if row.get("ccache_hits") is not None else None,
+        "cacheTotal": int(row["ccache_total"]) if row.get("ccache_total") is not None else None,
         "error": row["error_message"] if row["status"] == "failed" else None,
         "errorCode": row.get("error_code") if row["status"] == "failed" else None,
     }
@@ -451,6 +471,8 @@ def mark_build_success(
     artifact_sha256: str,
     artifact_size_bytes: int,
     build_log: str,
+    ccache_hits: int | None = None,
+    ccache_total: int | None = None,
 ) -> dict[str, Any]:
     finished = utc_now()
     expires = finished + timedelta(days=config.artifact_ttl_days)
@@ -463,6 +485,8 @@ def mark_build_success(
                 artifact_sha256 = ?,
                 artifact_size_bytes = ?,
                 build_log = ?,
+                ccache_hits = ?,
+                ccache_total = ?,
                 finished_at = ?,
                 expires_at = ?
             WHERE id = ?
@@ -472,6 +496,8 @@ def mark_build_success(
                 artifact_sha256,
                 artifact_size_bytes,
                 build_log[-20000:],
+                ccache_hits,
+                ccache_total,
                 finished.isoformat(),
                 expires.isoformat(),
                 build_id,
@@ -583,6 +609,52 @@ def mark_build_expired(config: Config, build_id: int) -> None:
             """,
             (build_id,),
         )
+
+
+_WARM_SHA_RE = re.compile(r"^[0-9a-fA-F]{40}\Z")
+_WARM_ENV_RE = re.compile(r"^[A-Za-z0-9_.-]+\Z")
+
+
+def upsert_warm_mark(
+    config: Config,
+    firmware_id: str,
+    firmware_sha: str,
+    platformio_env: str,
+    *,
+    marked_at: str | None = None,
+) -> dict[str, Any]:
+    known_firmwares = {item.id for item in list_firmwares(config.root_dir)}
+    if not isinstance(firmware_id, str) or firmware_id not in known_firmwares:
+        raise ValueError(f"Unknown firmware id: {firmware_id!r}")
+    if not isinstance(firmware_sha, str) or not _WARM_SHA_RE.fullmatch(firmware_sha):
+        raise ValueError(f"Invalid firmware SHA: {firmware_sha!r} (must be 40 hex characters)")
+    if not isinstance(platformio_env, str) or not _WARM_ENV_RE.fullmatch(platformio_env):
+        raise ValueError(f"Invalid PlatformIO environment: {platformio_env!r}")
+    sha = firmware_sha.lower()
+    stamp = marked_at if marked_at is not None else iso_now()
+    initialize_database(config)
+    with connection(config) as conn:
+        conn.execute(
+            """
+            INSERT INTO warm_marks (firmware_id, firmware_sha, platformio_env, marked_at)
+            VALUES (?, ?, ?, ?)
+            ON CONFLICT(firmware_id, firmware_sha, platformio_env) DO UPDATE SET
+              marked_at = excluded.marked_at
+            """,
+            (firmware_id, sha, platformio_env, stamp),
+        )
+        row = conn.execute(
+            """
+            SELECT firmware_id, firmware_sha, platformio_env, marked_at
+            FROM warm_marks
+            WHERE firmware_id = ? AND firmware_sha = ? AND platformio_env = ?
+            """,
+            (firmware_id, sha, platformio_env),
+        ).fetchone()
+    stored = row_to_dict(row)
+    if stored is None:
+        raise RuntimeError("Warm mark disappeared after upsert.")
+    return stored
 
 
 if __name__ == "__main__":

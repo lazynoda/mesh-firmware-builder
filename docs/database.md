@@ -50,7 +50,27 @@ Important columns:
 - `artifact_path`: ZIP path.
 - `artifact_sha256`: ZIP digest.
 - `artifact_size_bytes`: ZIP size.
+- `ccache_hits`, `ccache_total`: nullable `INTEGER` columns holding the ccache
+  hits and total cacheable calls parsed from a succeeded build's log. `NULL` on
+  older rows, failed builds, and builds whose log has no ccache block.
 - `expires_at`: download expiry timestamp.
+
+## `warm_marks`
+
+Records `(firmware_id, firmware_sha, platformio_env)` triples whose compiler
+cache was pre-warmed outside the queue (`python3 -m meshtastic_builder
+mark-warm`), so `queue_eta.py` classifies the first user build of that triple
+as warm without inserting synthetic `build_requests` rows or changing
+`/api/health`.
+
+| Column | Purpose |
+| --- | --- |
+| `firmware_id` | Firmware source id from `data/firmwares.json`. |
+| `firmware_sha` | 40-character hexadecimal commit SHA. |
+| `platformio_env` | PlatformIO environment name. |
+| `marked_at` | UTC ISO-8601 timestamp when the triple was marked warm. |
+
+Primary key: `(firmware_id, firmware_sha, platformio_env)`.
 
 ## Queue Semantics
 
@@ -68,10 +88,12 @@ more workers (`docker compose up -d --scale worker=N`) rather than changing code
 
 ## Migrations
 
-`initialize_database` runs the schema script and then reconciles columns with
-`ALTER TABLE`: it adds `code_options` when missing and drops the legacy `email`
-column when present. Existing databases upgrade in place on the next start;
-there is no migration tool.
+`initialize_database` runs the schema script (creating new tables such as
+`warm_marks` if missing) and then reconciles columns with `ALTER TABLE`: it
+adds `code_options`, `error_code`, `firmware_id`, `firmware_version`,
+`device_label`, `ccache_hits` and `ccache_total` when missing, and drops the
+legacy `email` column when present. Existing databases upgrade in place on the
+next start; there is no migration tool.
 
 ## Expiry
 

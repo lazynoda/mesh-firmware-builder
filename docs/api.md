@@ -276,6 +276,8 @@ Response:
     "expiresAt": null,
     "artifactSha256": null,
     "artifactSizeBytes": null,
+    "cacheHits": null,
+    "cacheTotal": null,
     "error": null
   },
   "buildUrl": "http://localhost:8080/build/private-random-token",
@@ -291,21 +293,37 @@ is the only way back to the build.
 
 Returns public build status. It never returns the full `userPrefs.jsonc`.
 
+`build` includes `cacheHits` and `cacheTotal` (integers or `null`): the `Hits:
+<hits> / <total>` numbers parsed from `ccache --show-log-stats` when the build
+succeeded. Both are `null` while queued or running, on failed builds, and when
+the build log had no ccache summary. The `/builds` list page and its privacy
+whitelist are unchanged.
+
 The response also carries `queue`, which is `null` once the build has finished
 (`succeeded`, `failed`, `expired`). For a queued build:
 
 ```json
-{"ahead": 2, "estimateSeconds": 420, "estimateBasis": "board", "remainingSeconds": 2160}
+{"ahead": 2, "estimateSeconds": 180, "estimateBasis": "board", "estimateCache": "warm", "remainingSeconds": 1920}
 ```
 
 - `ahead`: builds the worker will finish before this one: the running build
   plus every build queued earlier (same `created_at, id` order the worker
   claims in). There is one worker, so builds run one at a time.
-- `estimateSeconds`: how long this build itself should take. It is the median
-  of the last 10 successful builds of the same PlatformIO environment. With
-  none, the median of the same chip family, then of every board, then 15 min.
-  `estimateBasis` says which one (`board`, `family`, `all`, `default`). Failed
-  builds never count: they stop early.
+- `estimateCache`: `"warm"` or `"cold"`. A build is `"warm"` when, before it
+  starts, a `succeeded` or `expired` build with the same `firmware_id`,
+  `firmware_sha` and `platformio_env` has already finished, or a `warm_marks`
+  row for that triple was recorded before it started (`mark-warm`); for a
+  queued build, another build of the same triple that is `running` or `queued`
+  ahead of it also makes it `"warm"`. Otherwise `"cold"`.
+- `estimateSeconds`: how long this build itself should take. History samples
+  are classified as `"warm"` or `"cold"` by the same rule relative to each
+  sample's own `started_at` (up to the 10 most recent per board and cache
+  class). For a build of class `C`, the estimate is the median of the board's
+  samples of class `C`, falling back to its chip family's samples of class `C`,
+  then all samples of class `C`, and then the unclassified chain (board,
+  family, all boards, 15 min default). `estimateBasis` keeps its four values
+  (`board`, `family`, `all`, `default`). Failed builds never count: they stop
+  early.
 - `remainingSeconds`: until this build is done: what is left of the running
   build (never negative), plus the estimate of every build ahead, plus its own.
   It is `null` when the queue looks stuck: the running build has taken more
@@ -313,8 +331,8 @@ The response also carries `queue`, which is `null` once the build has finished
   nothing running.
 
 For a running build: `ahead` 0, `estimateSeconds`, `estimateBasis`,
-`elapsedSeconds`, `remainingSeconds` (0 once past the estimate) and `overrun`
-(true once past it).
+`estimateCache`, `elapsedSeconds`, `remainingSeconds` (0 once past the
+estimate) and `overrun` (true once past it).
 
 Only counts and times are returned, never which boards or whose builds are
 ahead. `POST /api/builds` returns the same `queue` object for the new build.

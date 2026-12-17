@@ -72,6 +72,23 @@ daemon as is, so dev and prod instances on one host share the cache unless one
 sets another name. Sharing is safe: ccache reuses an object only when the
 compiler, flags and preprocessed source are identical.
 
+When you warm the cache out of band (for example after a new firmware release),
+record each warmed board so queue ETAs treat the first user build of that
+firmware commit and board as warm instead of cold:
+
+```bash
+python3 -m meshtastic_builder mark-warm <firmware_id> <firmware_sha> <platformio_env>
+# from the host, against the running container:
+docker compose exec -T web python -m meshtastic_builder mark-warm meshtastic <40-char-sha> heltec-v4
+```
+
+A cache warm-up script should call `mark-warm` after each successful board
+build. `<firmware_id>` must exist in `data/firmwares.json`, `<firmware_sha>`
+must be 40 hexadecimal characters, and `<platformio_env>` must match
+`^[A-Za-z0-9_.-]+$`. Re-marking updates `marked_at`. It writes only to
+`warm_marks`, creates no `build_requests` row, and leaves `/api/health`
+unchanged.
+
 ## Shared Package Downloads
 
 PlatformIO's downloaded archives live in the Docker volume named by

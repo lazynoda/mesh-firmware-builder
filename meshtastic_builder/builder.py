@@ -303,6 +303,32 @@ CCACHE_VOLUME_RE = VOLUME_NAME_RE
 # ccache's own size syntax: a number with an optional k/M/G/T suffix (Ki/Mi/Gi/Ti
 # for powers of two). Anything else would make ccache refuse every call.
 CCACHE_MAXSIZE_RE = re.compile(r"[0-9]+(\.[0-9]+)?([kKMGT]i?)?")
+CCACHE_HEADER_RE = re.compile(r"^Compiler cache for this build:[ \t]*$", re.MULTILINE)
+CCACHE_HITS_RE = re.compile(r"^[ \t]*Hits:[ \t]*(\d+)[ \t]*/[ \t]*(\d+)\b")
+
+
+def parse_ccache_stats(log: str | None) -> tuple[int | None, int | None]:
+    """Parse `(hits, total)` from `report_ccache()`'s block in a build log.
+
+    Returns `(None, None)` when the block is absent or unparsable.
+    """
+    if not log:
+        return None, None
+    matches = list(CCACHE_HEADER_RE.finditer(log))
+    if not matches:
+        return None, None
+    tail = log[matches[-1].end() :].lstrip("\r\n")
+    for line in tail.splitlines()[:12]:
+        if line.startswith(("##### phase:", "===== ")):
+            break
+        hit_match = CCACHE_HITS_RE.match(line)
+        if hit_match:
+            hits = int(hit_match.group(1))
+            total = int(hit_match.group(2))
+            if hits > total:
+                return None, None
+            return hits, total
+    return None, None
 
 
 def ccache_docker_args(config: Config) -> list[str]:

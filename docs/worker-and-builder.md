@@ -118,7 +118,10 @@ How it is wired:
 - `ccache` keeps the volume under `CCACHE_MAXSIZE` by dropping the least
   recently used objects. Concurrent builds can share it.
 - The build log shows the hits and misses of that build under
-  "Compiler cache for this build", plus the size of the whole cache.
+  "Compiler cache for this build", plus the size of the whole cache. When a
+  build succeeds, the worker parses the `Hits: <hits> / <total>` line from that
+  block into `build_requests.ccache_hits` and `build_requests.ccache_total`
+  (leaving both `NULL` when missing, unparsable, or on failed builds).
 
 A changed `userPrefs.jsonc` is safe and still fast. Each preference reaches every
 compile as a `-D` flag. ccache's direct mode hashes those flags, so it misses;
