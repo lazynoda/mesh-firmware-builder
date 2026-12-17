@@ -134,6 +134,12 @@
      "platformioEnv": "t-deck",
      "family": "esp32-s3",
      "mui": true
+    },
+    {
+     "id": "heltec-mesh-node-t096",
+     "label": "Heltec Mesh Node 096",
+     "platformioEnv": "heltec-mesh-node-t096",
+     "family": "nrf52840"
     }
    ]
   },
@@ -182,6 +188,18 @@
      "platformioEnv": "t-deck",
      "family": "esp32-s3",
      "mui": true
+    },
+    {
+     "id": "heltec-mesh-node-t096",
+     "label": "Heltec Mesh Node 096",
+     "platformioEnv": "heltec-mesh-node-t096",
+     "family": "nrf52840"
+    },
+    {
+     "id": "heltec-mesh-node-t096-hybrid",
+     "label": "Heltec Mesh Node 096 Hybrid",
+     "platformioEnv": "heltec-mesh-node-t096-hybrid",
+     "family": "nrf52840"
     }
    ]
   },

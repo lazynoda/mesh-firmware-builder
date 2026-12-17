@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Searching in the device picker now also matches each board's id and PlatformIO
+  environment, not only its label, so typing `t096` finds "Heltec Mesh Node 096"
+  (`heltec-mesh-node-t096`)
+  ([#6](https://github.com/lazynoda/mesh-firmware-builder/issues/6)).
+
 ## [1.10.0] - 2026-12-09
 
 ### Added

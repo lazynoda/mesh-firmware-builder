@@ -29,7 +29,7 @@ function comboHtml(items, selectedValue, { valueAttrs = "", placeholder = "" } =
         ${items
           .map(
             (item) =>
-              `<li role="option" data-value="${escapeHtml(item.value)}"${item.className ? ` class="${escapeHtml(item.className)}"` : ""}${item.value === selectedValue ? ' aria-selected="true"' : ""}>${escapeHtml(item.label)}</li>`,
+              `<li role="option" data-value="${escapeHtml(item.value)}"${item.deviceId ? ` data-device-id="${escapeHtml(item.deviceId)}"` : ""}${item.platformioEnv ? ` data-platformio-env="${escapeHtml(item.platformioEnv)}"` : ""}${item.className ? ` class="${escapeHtml(item.className)}"` : ""}${item.value === selectedValue ? ' aria-selected="true"' : ""}>${escapeHtml(item.label)}</li>`,
           )
           .join("")}
       </ul>
@@ -63,11 +63,18 @@ function openCombo(root) {
   if (!input.readOnly) input.select();
 }
 
+function comboItemMatches(item, query) {
+  if (comboNormalize(item.textContent).includes(query)) return true;
+  if (item.dataset.deviceId && comboNormalize(item.dataset.deviceId).includes(query)) return true;
+  if (item.dataset.platformioEnv && comboNormalize(item.dataset.platformioEnv).includes(query)) return true;
+  return false;
+}
+
 function filterCombo(root) {
   const query = comboNormalize(root.querySelector(".combo-input").value);
   let visible = 0;
   for (const item of root.querySelectorAll(".combo-list li")) {
-    item.hidden = query !== "" && !comboNormalize(item.textContent).includes(query);
+    item.hidden = query !== "" && !comboItemMatches(item, query);
     if (!item.hidden) visible += 1;
   }
   setComboOpen(root, visible > 0);

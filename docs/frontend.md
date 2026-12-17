@@ -278,7 +278,10 @@ mostly read on a phone.
 The visible input only searches. A hidden `.combo-value` sibling holds the real
 value and fires `change`, so the rest of the form reads it like any other field
 (`$("deviceId").value` still works). Matching drops punctuation from both sides,
-so "promicro" finds "Pro-micro" and "gpsmode" finds `CONFIG_GPS_MODE`. Focusing
+so "promicro" finds "Pro-micro" and "gpsmode" finds `CONFIG_GPS_MODE`. In the
+device picker it also matches the board id and PlatformIO environment (stored as
+data attributes on each option), so "t096" finds "Heltec Mesh Node 096"
+(`heltec-mesh-node-t096`) while labels stay unchanged. Focusing
 reveals the whole list, because the box holds the current label and would
 otherwise filter down to the option already chosen.
 

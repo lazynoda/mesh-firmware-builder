@@ -555,6 +555,8 @@ async function loadDevices() {
     devices.map((device) => ({
       value: device.id,
       label: device.unavailable ? `${device.label} (${t("device.unavailable")})` : device.label,
+      deviceId: comboNormalize(device.id),
+      platformioEnv: comboNormalize(device.platformioEnv || ""),
       className: device.unavailable ? "is-unavailable" : "",
     })),
     keep ? previous : fallback ? fallback.id : "",

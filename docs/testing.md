@@ -113,6 +113,7 @@ to the build pipeline still need a real build on the VM.
 - Newest-first firmware version ordering.
 - Boards a firmware marks unavailable: listed with their reason, refused on submit.
 - No compile retry after a flash/RAM overflow.
+- Device picker search matching board id and PlatformIO environment while keeping other comboboxes label-only.
 
 ## Test Files
 
