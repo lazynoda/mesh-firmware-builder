@@ -1,13 +1,19 @@
+import io
 import json
 import tempfile
 import unittest
 from dataclasses import replace
+from http import HTTPStatus
 from pathlib import Path
+from unittest import mock
 
+from meshtastic_builder import submissions
+from meshtastic_builder.app import RATE_LIMIT, MeshtasticBuilderHandler
 from meshtastic_builder.config import load_config
-from meshtastic_builder.db import initialize_database, public_build_view, upsert_firmware_versions
+from meshtastic_builder.db import connection, initialize_database, public_build_view, upsert_firmware_versions
+from meshtastic_builder.devices import Device
 from meshtastic_builder.firmware import userprefs_cache_path
-from meshtastic_builder.submissions import create_build_submission
+from meshtastic_builder.submissions import JENTASTIC_EVENT_CHANNEL_PSK_ERROR, create_build_submission
 
 
 class SubmissionTests(unittest.TestCase):
@@ -219,6 +225,138 @@ class SubmissionTests(unittest.TestCase):
                         "prefsJsonc": '{"USERPREFS_UNKNOWN": true}',
                     },
                 )
+
+    def test_jentastic_event_channel_block_requires_16_or_32_byte_channel_0_psk(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            config = replace(
+                load_config(),
+                data_dir=tmp_path,
+                db_path=tmp_path / "test.sqlite",
+                artifact_dir=tmp_path / "artifacts",
+                job_dir=tmp_path / "jobs",
+                cache_dir=tmp_path / "cache",
+            )
+            initialize_database(config)
+            sha = "68ffc0c90b5b5c97729539c803c7bf038511c71c"
+            template_text = json.dumps(
+                {
+                    "USERPREFS_CONFIG_OWNER_LONG_NAME": "",
+                    "USERPREFS_CONFIG_OWNER_SHORT_NAME": "",
+                    "USERPREFS_BLOCK_POSITION_ON_EVENT_CHANNEL": "0",
+                    "USERPREFS_CHANNEL_0_PSK": "{ 0x01 }",
+                }
+            )
+            # Comment out the PSK and block keys in the template so omitted keys stay undefined.
+            template_text = (
+                '{\n'
+                '  // "USERPREFS_CONFIG_OWNER_LONG_NAME": "",\n'
+                '  // "USERPREFS_CONFIG_OWNER_SHORT_NAME": "",\n'
+                '  // "USERPREFS_BLOCK_POSITION_ON_EVENT_CHANNEL": "1",\n'
+                '  // "USERPREFS_CHANNEL_0_PSK": "{ 0x01 }"\n'
+                '}\n'
+            )
+            for fw_id, tag in (("jentastic", "v2.8.301"), ("meshtastic", "v2.8.3.65961e2")):
+                upsert_firmware_versions(
+                    config,
+                    [{"tag": tag, "sha": sha, "release_name": tag, "supported": 1}],
+                    firmware_id=fw_id,
+                )
+                tpath = userprefs_cache_path(config, tag, firmware_id=fw_id)
+                tpath.parent.mkdir(parents=True, exist_ok=True)
+                tpath.write_text(template_text, encoding="utf-8")
+            upsert_firmware_versions(
+                config,
+                [{"tag": "nodastic", "sha": sha, "release_name": "2.8.2", "supported": 1}],
+                firmware_id="nodastic",
+            )
+            nod_tpath = userprefs_cache_path(config, sha, firmware_id="nodastic")
+            nod_tpath.parent.mkdir(parents=True, exist_ok=True)
+            nod_tpath.write_text(template_text, encoding="utf-8")
+
+            device = Device(id="heltec-v4", label="Heltec V4", platformio_env="heltec-v4", family="esp32-s3", enabled=True)
+
+            def count_rows() -> int:
+                with connection(config) as conn:
+                    return int(conn.execute("SELECT COUNT(*) FROM build_requests").fetchone()[0])
+
+            def byte_array(n: int) -> str:
+                if n == 0:
+                    return "{ }"
+                return "{ " + ", ".join(f"0x{(i + 1) & 0xff:02x}" for i in range(n)) + " }"
+
+            def post_api(payload: dict) -> tuple[int, dict]:
+                RATE_LIMIT.clear()
+                body = json.dumps(payload).encode("utf-8")
+                handler = MeshtasticBuilderHandler.__new__(MeshtasticBuilderHandler)
+                handler.config = config
+                handler.path = "/api/builds"
+                handler.headers = {"Content-Length": str(len(body))}
+                handler.client_address = ("127.0.0.1", 12345)
+                handler.rfile = io.BytesIO(body)
+                handler.wfile = io.BytesIO()
+                sent: dict = {}
+                handler.send_response = lambda code, message=None: sent.setdefault("status", int(code))
+                handler.send_header = lambda k, v: None
+                handler.end_headers = lambda: None
+                handler.do_POST()
+                return sent["status"], json.loads(handler.wfile.getvalue().decode("utf-8"))
+
+            def make_payload(firmware_id: str, block: str | None, psk: str | None) -> dict:
+                prefs: dict[str, str] = {
+                    "USERPREFS_CONFIG_OWNER_LONG_NAME": "Nodo Test",
+                    "USERPREFS_CONFIG_OWNER_SHORT_NAME": "TST",
+                }
+                if block is not None:
+                    prefs["USERPREFS_BLOCK_POSITION_ON_EVENT_CHANNEL"] = block
+                if psk is not None:
+                    prefs["USERPREFS_CHANNEL_0_PSK"] = psk
+                payload: dict[str, str] = {
+                    "deviceId": "heltec-v4",
+                    "firmwareId": firmware_id,
+                    "prefsJsonc": json.dumps(prefs),
+                }
+                if firmware_id == "jentastic":
+                    payload["firmwareTag"] = "v2.8.301"
+                elif firmware_id == "meshtastic":
+                    payload["firmwareTag"] = "v2.8.3.65961e2"
+                return payload
+
+            with mock.patch.object(submissions, "get_device_for_build", return_value=device):
+                # Refused on Jentastic when block=1 and PSK length is 0, 1 or 31 bytes; no row created.
+                for bad_psk in ("{ }", "{}", byte_array(1), byte_array(31)):
+                    with self.subTest(bad_psk=bad_psk):
+                        before = count_rows()
+                        status, resp = post_api(make_payload("jentastic", "1", bad_psk))
+                        self.assertEqual(status, HTTPStatus.BAD_REQUEST)
+                        self.assertEqual(resp, {"error": JENTASTIC_EVENT_CHANNEL_PSK_ERROR})
+                        self.assertEqual(count_rows(), before)
+
+                # Allowed on Jentastic with 16-byte and 32-byte keys, or when PSK is undefined.
+                for good_psk in (byte_array(16), byte_array(32), None):
+                    with self.subTest(good_psk=good_psk):
+                        before = count_rows()
+                        status, resp = post_api(make_payload("jentastic", "1", good_psk))
+                        self.assertEqual(status, HTTPStatus.CREATED, resp)
+                        self.assertEqual(count_rows(), before + 1)
+
+                # Allowed on Jentastic when option is off (omitted or "0"), whatever the PSK.
+                for block_off in (None, "0"):
+                    for psk in ("{ }", byte_array(1), byte_array(31)):
+                        with self.subTest(block=block_off, psk=psk):
+                            before = count_rows()
+                            status, resp = post_api(make_payload("jentastic", block_off, psk))
+                            self.assertEqual(status, HTTPStatus.CREATED, resp)
+                            self.assertEqual(count_rows(), before + 1)
+
+                # Non-Jentastic firmwares with the exact same prefs -> allowed.
+                for fw in ("meshtastic", "nodastic"):
+                    for psk in ("{ }", byte_array(1), byte_array(31)):
+                        with self.subTest(firmware=fw, psk=psk):
+                            before = count_rows()
+                            status, resp = post_api(make_payload(fw, "1", psk))
+                            self.assertEqual(status, HTTPStatus.CREATED, resp)
+                            self.assertEqual(count_rows(), before + 1)
 
 
 if __name__ == "__main__":

@@ -472,6 +472,7 @@ ever lifted out of the log, so secrets in the flag dump cannot reach it.
 | --- | --- |
 | `patch_failed` | A required firmware patch did not apply; the build stopped before `pio run`. |
 | `compile_error` | PlatformIO reported a compiler or linker error. |
+| `channel_0_psk` | `USERPREFS_CHANNEL_0_PSK` failed the firmware's AES-128/AES-256 key length static assertion. |
 | `firmware_too_big` | The image overflowed the device's flash or RAM region. |
 | `no_artifacts` | The build finished but produced no firmware files. |
 | `timeout` | A step exceeded its timeout. |

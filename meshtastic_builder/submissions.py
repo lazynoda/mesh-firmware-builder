@@ -9,10 +9,19 @@ from .db import create_build_request, public_build_view
 from .board_catalog import get_device_for_build
 from .firmware import get_userprefs_template, resolve_supported_version
 from .firmwares import VERSIONING_BRANCH, get_firmware
-from .jsonc import validate_and_merge_userprefs
+from .jsonc import byte_array_length, validate_and_merge_userprefs
 
 
 OWNER_NAME_KEYS = ("USERPREFS_CONFIG_OWNER_LONG_NAME", "USERPREFS_CONFIG_OWNER_SHORT_NAME")
+JENTASTIC_EVENT_CHANNEL_PSK_ERROR = (
+    "Blocking positions on the event channel needs a 16- or 32-byte key on channel 0."
+)
+
+
+def _is_truthy_pref(value: Any) -> bool:
+    if value is None:
+        return False
+    return str(value).strip().lower() not in ("", "0", "false")
 
 
 def _required_str(payload: dict[str, Any], key: str) -> str:
@@ -81,6 +90,14 @@ def create_build_submission(config: Config, payload: dict[str, Any]) -> dict[str
         raise ValueError(
             f"El nombre largo ocupa {long_bytes} bytes y esta version de firmware solo guarda {max_long}."
         )
+    if (
+        source.id == "jentastic"
+        and _is_truthy_pref(prefs.get("USERPREFS_BLOCK_POSITION_ON_EVENT_CHANNEL"))
+        and "USERPREFS_CHANNEL_0_PSK" in prefs
+    ):
+        psk_len = byte_array_length(str(prefs["USERPREFS_CHANNEL_0_PSK"]))
+        if psk_len not in (16, 32):
+            raise ValueError(JENTASTIC_EVENT_CHANNEL_PSK_ERROR)
     row = create_build_request(
         config,
         device_id=device.id,

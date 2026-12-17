@@ -27,6 +27,7 @@ FAILURE_LINE_RE = re.compile(
 # Codes the page knows how to translate. Anything else renders as `unknown`.
 CODE_PATCH_FAILED = "patch_failed"
 CODE_COMPILE_ERROR = "compile_error"
+CODE_CHANNEL_0_PSK = "channel_0_psk"
 CODE_FIRMWARE_TOO_BIG = "firmware_too_big"
 CODE_NO_ARTIFACTS = "no_artifacts"
 CODE_TIMEOUT = "timeout"
@@ -37,6 +38,7 @@ CODE_UNKNOWN = "unknown"
 KNOWN_CODES = {
     CODE_PATCH_FAILED,
     CODE_COMPILE_ERROR,
+    CODE_CHANNEL_0_PSK,
     CODE_FIRMWARE_TOO_BIG,
     CODE_NO_ARTIFACTS,
     CODE_TIMEOUT,
@@ -46,6 +48,15 @@ KNOWN_CODES = {
 }
 
 DETAIL_MAX_CHARS = 300
+
+# Jentastic rejects a short channel 0 PSK at compile time when event-channel
+# position blocking is enabled. Anchored on a source path like COMPILER_ERROR_RE
+# so lines from the `-D` flag dump can never match.
+CHANNEL_0_PSK_ASSERT_RE = re.compile(
+    r"^\s*(?P<line>[\w./+-]+\.(?:c|cc|cpp|cxx|h|hh|hpp|ino|S):\d+(?::\d+)?: (?:fatal )?error: "
+    r"static assertion failed: USERPREFS_CHANNEL_0_PSK must be an AES-128 or AES-256 key.*)$",
+    re.MULTILINE,
+)
 
 # A compiler diagnostic: `src/mesh/NodeDB.cpp:705:27: error: 'info' was not ...`.
 # Anchored on a source path so a stray `error:` inside the flag dump is ignored.
@@ -127,6 +138,10 @@ def classify_build_log(log: str) -> tuple[str, str, str]:
     overflow = OVERFLOW_RE.search(log or "")
     if overflow:
         return CODE_FIRMWARE_TOO_BIG, "compile", _clip(overflow.group("line"))
+
+    psk_assert = CHANNEL_0_PSK_ASSERT_RE.search(log or "")
+    if psk_assert:
+        return CODE_CHANNEL_0_PSK, "compile", _clip(psk_assert.group("line"))
 
     compile_error = COMPILER_ERROR_RE.search(log or "")
     if compile_error:

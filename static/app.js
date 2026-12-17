@@ -75,6 +75,8 @@ const state = {
   pollTimer: null,
   templateKeys: new Set(),
   channels: [],
+  channel0PskError: false,
+  lastPrefs: null,
   statusIsError: false,
   statusKey: null,
   buildOptions: null,
@@ -888,7 +890,8 @@ function renderChannels() {
       </label>
       <label>
         ${escapeHtml(t("channel.psk"))}
-        <input data-field="psk" type="text" value="${escapeHtml(channel.psk)}" autocomplete="off" placeholder="AQ==">
+        <input data-field="psk" type="text" value="${escapeHtml(channel.psk)}" autocomplete="off" placeholder="AQ=="${index === 0 && state.channel0PskError ? ' class="fieldError"' : ""}>
+        ${index === 0 ? `<small id="channel0PskError" class="field-hint status-error" role="alert"${state.channel0PskError ? "" : " hidden"}>${state.channel0PskError ? escapeHtml(t("error.eventChannelPsk")) : ""}</small>` : ""}
       </label>
       <label class="precision-cell">
         ${escapeHtml(t("channel.precision"))}
@@ -1041,6 +1044,53 @@ function validateOwnerNames() {
     first.focus();
     throw new Error(t("error.ownerNames"));
   }
+}
+
+function byteArrayLength(value) {
+  const trimmed = String(value).trim();
+  if (!/^\{\s*(0x[0-9a-fA-F]{1,2}(\s*,\s*0x[0-9a-fA-F]{1,2})*)?\s*\}$/.test(trimmed)) {
+    return null;
+  }
+  const matches = trimmed.match(/0x[0-9a-fA-F]{1,2}/g);
+  return matches ? matches.length : 0;
+}
+
+function jentasticEventChannelPskInvalid(prefs) {
+  if (!prefs || $("firmwareId").value !== "jentastic") return false;
+  const block = prefs.USERPREFS_BLOCK_POSITION_ON_EVENT_CHANNEL;
+  if (block === undefined || ["", "0", "false"].includes(String(block).trim().toLowerCase())) {
+    return false;
+  }
+  if (!("USERPREFS_CHANNEL_0_PSK" in prefs)) return false;
+  const length = byteArrayLength(prefs.USERPREFS_CHANNEL_0_PSK);
+  return length !== 16 && length !== 32;
+}
+
+function setChannel0PskError(active) {
+  state.channel0PskError = active;
+  const pskInput = document.querySelector('.channel-row[data-index="0"] input[data-field="psk"]');
+  if (pskInput) pskInput.classList.toggle("fieldError", active);
+  const err = $("channel0PskError");
+  if (err) {
+    err.textContent = active ? t("error.eventChannelPsk") : "";
+    err.hidden = !active;
+  }
+}
+
+function validateEventChannelPsk() {
+  if (!jentasticEventChannelPskInvalid(state.lastPrefs)) {
+    setChannel0PskError(false);
+    return;
+  }
+  setChannel0PskError(true);
+  const pskInput = document.querySelector('.channel-row[data-index="0"] input[data-field="psk"]');
+  if (pskInput) {
+    pskInput.scrollIntoView({ behavior: "smooth", block: "center" });
+    pskInput.focus();
+  }
+  const error = new Error(t("error.eventChannelPsk"));
+  error.i18nKey = "error.eventChannelPsk";
+  throw error;
 }
 
 // Firmware 2.8.0 keeps only 24 bytes of the long name (39 before) and turns a
@@ -1497,6 +1547,10 @@ function updatePrefsPreview() {
     syncManagedMode();
     syncFixedGps();
     const prefs = buildPrefs();
+    state.lastPrefs = prefs;
+    if (state.channel0PskError && !jentasticEventChannelPskInvalid(prefs)) {
+      setChannel0PskError(false);
+    }
     $("prefsJsonc").value = prefsPreviewText(prefs);
     // build-notes.js: patches, escaped values and warnings for this exact file.
     if (typeof renderBuildNotes === "function") renderBuildNotes(prefs);
@@ -1515,8 +1569,9 @@ async function submitBuild(event) {
   if (!updatePrefsPreview()) return;
   try {
     validateOwnerNames();
+    validateEventChannelPsk();
   } catch (error) {
-    setStatus(error.message, true);
+    setStatus(error.message, true, error.i18nKey || null);
     return;
   }
   if (state.unavailableDevices[$("deviceId").value]) return;
@@ -1759,7 +1814,7 @@ function bindEvents() {
     renderTtlNotice();
     renderExtraPrefs();
     renderChannels();
-    if (state.statusKey) setStatusKey(state.statusKey);
+    if (state.statusKey) setStatus(t(state.statusKey), state.statusIsError, state.statusKey);
     if (state.lastBuild) showBuild(state.lastBuild);
   });
 }

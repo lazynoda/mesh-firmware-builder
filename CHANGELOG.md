@@ -13,6 +13,16 @@ All notable changes to this project are documented here. The format follows
   (`heltec-mesh-node-t096`)
   ([#6](https://github.com/lazynoda/mesh-firmware-builder/issues/6)).
 
+### Fixed
+
+- Jentastic builds with "Block position on the event channel" enabled and a
+  short channel 0 key (such as the 1-byte default `AQ==`) are now refused up
+  front on the form and by `POST /api/builds`, instead of failing a minute or
+  two into compilation on `USERPREFS_CHANNEL_0_PSK must be an AES-128 or AES-256
+  key`; logs hitting that static assertion are also classified with a dedicated
+  user-input reason
+  ([#11](https://github.com/lazynoda/mesh-firmware-builder/issues/11)).
+
 ## [1.10.0] - 2026-12-09
 
 ### Added

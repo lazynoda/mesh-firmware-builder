@@ -259,6 +259,8 @@ const DICT = {
     "error.shortName": "El nombre corto no puede superar 4 bytes.",
     "error.ownerNames": "Escribe el nombre largo y el nombre corto del nodo.",
     "error.blePin": "El PIN de Bluetooth debe tener 6 cifras y no empezar por 0.",
+    "error.eventChannelPsk":
+      "Bloquear posiciones en el canal de eventos necesita una clave de 16 o 32 bytes en el canal 0.",
     "error.channelName": "El canal {n} necesita nombre.",
     "error.channelPrecision": "La precision del canal {n} debe estar entre 0 y 32.",
     "error.base64": "{label} debe estar en base64 valido.",
@@ -289,6 +291,10 @@ const DICT = {
     "buildError.compile_error": "El firmware no compilo con esta combinacion de version, dispositivo y ajustes.",
     "buildError.compile_errorHint":
       "Casi siempre es un fallo del propio firmware en esa version, no de lo que pusiste. Prueba con otra version.",
+    "buildError.channel_0_psk":
+      "Bloquear posiciones en el canal de eventos necesita una clave de 16 o 32 bytes en el canal 0.",
+    "buildError.channel_0_pskHint":
+      "Pon una clave de 16 o 32 bytes en el canal 0, o desactiva el bloqueo de posicion en el canal de eventos.",
     "buildError.firmware_too_big": "El firmware compilado no cabe en la memoria de este dispositivo.",
     // No hint: what fits in flash is the firmware's doing, not something the user can change.
     "buildError.firmware_too_bigHint": "",
@@ -611,6 +617,8 @@ const DICT = {
     "error.shortName": "The short name cannot exceed 4 bytes.",
     "error.ownerNames": "Enter the node's long name and short name.",
     "error.blePin": "The Bluetooth PIN must have 6 digits and not start with 0.",
+    "error.eventChannelPsk":
+      "Blocking positions on the event channel needs a 16- or 32-byte key on channel 0.",
     "error.channelName": "Channel {n} needs a name.",
     "error.channelPrecision": "Channel {n} precision must be between 0 and 32.",
     "error.base64": "{label} must be valid base64.",
@@ -641,6 +649,10 @@ const DICT = {
     "buildError.compile_error": "The firmware did not compile with this combination of version, device and settings.",
     "buildError.compile_errorHint":
       "This is almost always a bug in that firmware version rather than in what you entered. Try another version.",
+    "buildError.channel_0_psk":
+      "Blocking positions on the event channel needs a 16- or 32-byte key on channel 0.",
+    "buildError.channel_0_pskHint":
+      "Use a 16- or 32-byte key on channel 0, or turn off blocking positions on the event channel.",
     "buildError.firmware_too_big": "The compiled firmware does not fit in this device's memory.",
     "buildError.firmware_too_bigHint": "",
     "buildError.no_artifacts": "The build finished without producing any firmware file.",

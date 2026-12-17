@@ -1,6 +1,8 @@
+from pathlib import Path
 import unittest
 
 from meshtastic_builder.build_failures import (
+    CODE_CHANNEL_0_PSK,
     CODE_COMPILE_ERROR,
     CODE_FIRMWARE_TOO_BIG,
     CODE_NO_ARTIFACTS,
@@ -66,6 +68,26 @@ class ClassifyTests(unittest.TestCase):
         code, phase, detail = classify_build_log(COMPILE_LOG)
         self.assertEqual((code, phase), (CODE_COMPILE_ERROR, "compile"))
         self.assertEqual(detail, "src/mesh/NodeDB.cpp:705:27: error: 'info' was not declared in this scope")
+
+    def test_channel_0_psk_static_assertion_gets_its_own_user_input_code(self):
+        log = (
+            "Compiling .pio/build/heltec-v4/src/mesh/Channels.cpp.o\n"
+            "src/mesh/Channels.cpp: In member function 'void Channels::initDefaults()':\n"
+            "src/mesh/Channels.cpp:669:52: error: static assertion failed: "
+            "USERPREFS_CHANNEL_0_PSK must be an AES-128 or AES-256 key\n"
+            "*** [.pio/build/heltec-v4/src/mesh/Channels.cpp.o] Error 1\n"
+            "========================= [FAILED] Took 18.42 seconds =========================\n"
+        )
+        code, phase, detail = classify_build_log(log)
+        self.assertEqual((code, phase), (CODE_CHANNEL_0_PSK, "compile"))
+        self.assertEqual(
+            detail,
+            "src/mesh/Channels.cpp:669:52: error: static assertion failed: "
+            "USERPREFS_CHANNEL_0_PSK must be an AES-128 or AES-256 key",
+        )
+        i18n = (Path(__file__).resolve().parents[1] / "static" / "i18n.js").read_text(encoding="utf-8")
+        self.assertEqual(i18n.count(f'"buildError.{CODE_CHANNEL_0_PSK}"'), 2)
+        self.assertEqual(i18n.count(f'"buildError.{CODE_CHANNEL_0_PSK}Hint"'), 2)
 
     def test_flash_overflow_gets_its_own_code(self):
         log = "/usr/bin/ld: region `FLASH' overflowed by 4096 bytes\ncollect2: error: ld returned 1\n"

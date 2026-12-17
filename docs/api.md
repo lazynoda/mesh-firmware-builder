@@ -242,6 +242,9 @@ Validation:
   rebroadcast mode, signature policy, TX power, intervals, MQTT fields).
 - `USERPREFS_CHANNEL_<n>_*` keys are accepted for `n` below the channel cap
   even when the tag template does not list them.
+- On `jentastic`, when `USERPREFS_BLOCK_POSITION_ON_EVENT_CHANNEL` is truthy and
+  `USERPREFS_CHANNEL_0_PSK` is defined, its byte array length must be 16 or 32
+  bytes; otherwise the request is refused with `400`.
 - `codeOptions` keys and values must match `data/build_options.json`.
 
 Synthetic macros generated from `codeOptions` are merged last, so they cannot be

@@ -394,6 +394,14 @@ def extract_userpref_keys(template_text: str) -> set[str]:
     return set(re.findall(r'"(USERPREFS_[A-Z0-9_]+)"\s*:', template_text))
 
 
+def byte_array_length(value: str) -> int | None:
+    """Return the byte count of a C byte-array initializer (`{ 0x01, ... }`), or None if not one."""
+    stripped = value.strip()
+    if not BYTE_ARRAY_RE.match(stripped):
+        return None
+    return len(re.findall(r"0x[0-9a-fA-F]{1,2}", stripped))
+
+
 def _parse_int_string(value: Any, key: str) -> int:
     if isinstance(value, bool):
         raise JsoncValidationError(f"La clave {key} debe ser un numero entero.")

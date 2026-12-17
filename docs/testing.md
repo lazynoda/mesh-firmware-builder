@@ -114,6 +114,7 @@ to the build pipeline still need a real build on the VM.
 - Boards a firmware marks unavailable: listed with their reason, refused on submit.
 - No compile retry after a flash/RAM overflow.
 - Device picker search matching board id and PlatformIO environment while keeping other comboboxes label-only.
+- Jentastic event-channel position block requiring a 16- or 32-byte channel 0 PSK (form, API and compiler static-assertion classifier).
 
 ## Test Files
 
