@@ -70,13 +70,15 @@ class ClassifyTests(unittest.TestCase):
         self.assertEqual(detail, "src/mesh/NodeDB.cpp:705:27: error: 'info' was not declared in this scope")
 
     def test_channel_0_psk_static_assertion_gets_its_own_user_input_code(self):
+        # The tail of a real Jentastic compile error in production (values redacted):
+        # the assertion sits in Channels::isEventChannel and gcc quotes the source line.
         log = (
-            "Compiling .pio/build/heltec-v4/src/mesh/Channels.cpp.o\n"
-            "src/mesh/Channels.cpp: In member function 'void Channels::initDefaults()':\n"
+            "src/mesh/Channels.cpp: In member function 'bool Channels::isEventChannel(ChannelIndex)':\n"
             "src/mesh/Channels.cpp:669:52: error: static assertion failed: "
             "USERPREFS_CHANNEL_0_PSK must be an AES-128 or AES-256 key\n"
-            "*** [.pio/build/heltec-v4/src/mesh/Channels.cpp.o] Error 1\n"
-            "========================= [FAILED] Took 18.42 seconds =========================\n"
+            "  669 |     static_assert(sizeof(configuredEventPsk) == 16 || sizeof(configuredEventPsk) == 32,\n"
+            "      |                   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~\n"
+            "*** [.pio/build/nrf52_promicro_diy_tcxo/src/mesh/Channels.cpp.o] Error 1\n"
         )
         code, phase, detail = classify_build_log(log)
         self.assertEqual((code, phase), (CODE_CHANNEL_0_PSK, "compile"))

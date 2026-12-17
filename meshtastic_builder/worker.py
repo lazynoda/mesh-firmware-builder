@@ -28,7 +28,7 @@ def process_one(config: Config, worker_id: str) -> bool:
     print(f"Claimed build {token} for {build['platformio_env']} at {build['firmware_tag']}")
     try:
         artifact = run_build(config, build)
-        ccache_hits, ccache_total = parse_ccache_stats(artifact.log)
+        ccache_hits, ccache_total = _ccache_stats_or_none(token, artifact.log)
         mark_build_success(
             config,
             int(build["id"]),
@@ -54,6 +54,17 @@ def process_one(config: Config, worker_id: str) -> bool:
             code, phase, detail = CODE_INTERNAL, "worker", str(exc)
         _record_failure(config, build, code, phase, detail, trace)
         return True
+
+
+def _ccache_stats_or_none(token: str, log: str) -> tuple[int | None, int | None]:
+    """Cache stats are a nice-to-have: a parsing bug must never fail a build
+    that produced firmware. The line names only the exception type, because its
+    message could quote the build log (which carries the prefs)."""
+    try:
+        return parse_ccache_stats(log)
+    except Exception as exc:  # noqa: BLE001
+        print(f"Build {token}: could not read ccache stats ({type(exc).__name__}); storing none.")
+        return None, None
 
 
 def _record_failure(

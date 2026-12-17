@@ -242,7 +242,9 @@ Validation:
   rebroadcast mode, signature policy, TX power, intervals, MQTT fields).
 - `USERPREFS_CHANNEL_<n>_*` keys are accepted for `n` below the channel cap
   even when the tag template does not list them.
-- On `jentastic`, when `USERPREFS_BLOCK_POSITION_ON_EVENT_CHANNEL` is truthy and
+- On `jentastic`, when `USERPREFS_BLOCK_POSITION_ON_EVENT_CHANNEL` is on (as the
+  firmware sees it: an integer, or a digit-only string, that is non-zero, so
+  `"00"` is off and `"01"` is on) and
   `USERPREFS_CHANNEL_0_PSK` is defined, its byte array length must be 16 or 32
   bytes; otherwise the request is refused with `400`.
 - `codeOptions` keys and values must match `data/build_options.json`.
@@ -296,7 +298,8 @@ Returns public build status. It never returns the full `userPrefs.jsonc`.
 `build` includes `cacheHits` and `cacheTotal` (integers or `null`): the `Hits:
 <hits> / <total>` numbers parsed from `ccache --show-log-stats` when the build
 succeeded. Both are `null` while queued or running, on failed builds, and when
-the build log had no ccache summary. The `/builds` list page and its privacy
+the build log had no ccache summary (or one the worker could not read; that
+never fails the build). The `/builds` list page and its privacy
 whitelist are unchanged.
 
 The response also carries `queue`, which is `null` once the build has finished
@@ -314,7 +317,9 @@ The response also carries `queue`, which is `null` once the build has finished
   `firmware_sha` and `platformio_env` has already finished, or a `warm_marks`
   row for that triple was recorded before it started (`mark-warm`); for a
   queued build, another build of the same triple that is `running` or `queued`
-  ahead of it also makes it `"warm"`. Otherwise `"cold"`.
+  ahead of it also makes it `"warm"`. Otherwise `"cold"`. Only the newest 5000
+  completed builds (`WARM_HISTORY_LIMIT`) are read per poll, so a triple built
+  only before them counts as `"cold"` unless it has a `warm_marks` row.
 - `estimateSeconds`: how long this build itself should take. History samples
   are classified as `"warm"` or `"cold"` by the same rule relative to each
   sample's own `started_at` (up to the 10 most recent per board and cache

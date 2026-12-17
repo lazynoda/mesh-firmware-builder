@@ -33,6 +33,11 @@ All notable changes to this project are documented here. The format follows
   key`; logs hitting that static assertion are also classified with a dedicated
   user-input reason
   ([#11](https://github.com/lazynoda/mesh-firmware-builder/issues/11)).
+- Build status no longer fails with naive (offset-less) timestamps in stored rows,
+  an unreadable ccache summary no longer fails a build that produced firmware,
+  the Jentastic event-channel check treats the option as on only when the
+  firmware does (a non-zero integer, so `"00"` is off), and switching language
+  after that refusal keeps the status line on the refusal instead of "Ready".
 
 ## [1.10.0] - 2026-12-09
 

@@ -1,10 +1,12 @@
 import tempfile
 import unittest
 from dataclasses import replace
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 from http import HTTPStatus
 from pathlib import Path
+from unittest import mock
 
+from meshtastic_builder import queue_eta
 from meshtastic_builder.app import MeshtasticBuilderHandler
 from meshtastic_builder.config import load_config
 from meshtastic_builder.db import connection, create_build_request, get_build_by_token, upsert_warm_mark, utc_now
@@ -342,6 +344,103 @@ class QueueEtaTests(unittest.TestCase):
         cold_next = self.add("nrf52", "queued", created_ago_min=0, firmware_sha="2" * 40)
         self.assertEqual(self.view(cold_next)["estimateCache"], "cold")
         self.assertEqual(self.view(cold_next)["estimateSeconds"], 22 * 60)
+
+    def test_warm_history_reads_only_the_newest_completed_builds(self):
+        self.assertEqual(queue_eta.WARM_HISTORY_LIMIT, 5000)
+        sha_old = "1" * 40
+        sha_mid = "2" * 40
+        sha_new = "3" * 40
+        # Oldest first: sha_old finished long before the other two.
+        self.add("tbeam", "succeeded", created_ago_min=300, started_ago_min=300, duration_min=20, firmware_sha=sha_old)
+        self.add("tbeam", "succeeded", created_ago_min=200, started_ago_min=200, duration_min=20, firmware_sha=sha_mid)
+        self.add("tbeam", "succeeded", created_ago_min=100, started_ago_min=100, duration_min=20, firmware_sha=sha_new)
+        queued_old = self.add("tbeam", "queued", created_ago_min=3, firmware_sha=sha_old)
+        queued_mid = self.add("tbeam", "queued", created_ago_min=2, firmware_sha=sha_mid)
+        queued_new = self.add("tbeam", "queued", created_ago_min=1, firmware_sha=sha_new)
+
+        # Inside the default window every triple is warm.
+        for row in (queued_old, queued_mid, queued_new):
+            self.assertEqual(self.view(row)["estimateCache"], "warm")
+
+        # With a window of two rows, only the two newest completions count: the
+        # triple built only before the window is cold, the others stay warm.
+        with mock.patch.object(queue_eta, "WARM_HISTORY_LIMIT", 2):
+            self.assertEqual(self.view(queued_old)["estimateCache"], "cold")
+            self.assertEqual(self.view(queued_mid)["estimateCache"], "warm")
+            self.assertEqual(self.view(queued_new)["estimateCache"], "warm")
+        with mock.patch.object(queue_eta, "WARM_HISTORY_LIMIT", 1):
+            self.assertEqual(self.view(queued_mid)["estimateCache"], "cold")
+            self.assertEqual(self.view(queued_new)["estimateCache"], "warm")
+
+
+class NaiveTimestampTests(unittest.TestCase):
+    def test_parse_time_returns_aware_utc(self):
+        self.assertEqual(
+            queue_eta._parse_time("2026-12-17T10:00:00"),
+            datetime(2026, 12, 17, 10, 0, tzinfo=timezone.utc),
+        )
+        self.assertEqual(
+            queue_eta._parse_time("2026-12-17T11:00:00+01:00"),
+            datetime(2026, 12, 17, 10, 0, tzinfo=timezone.utc),
+        )
+        self.assertIs(queue_eta._parse_time("2026-12-17T11:00:00+01:00").tzinfo, timezone.utc)
+        self.assertIsNone(queue_eta._parse_time(None))
+        self.assertIsNone(queue_eta._parse_time("not a date"))
+
+    def test_naive_warm_mark_and_finished_build_classify_warm_on_status_endpoint(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            config = temp_config(Path(tmp))
+            now = utc_now()
+
+            def naive(minutes_ago: int) -> str:
+                # What a hand-written SQL row looks like: no offset.
+                return (now - timedelta(minutes=minutes_ago)).replace(tzinfo=None).isoformat()
+
+            sha_marked = "b" * 40
+            sha_built = "c" * 40
+            finished = create_build_request(
+                config,
+                device_id="nrf52",
+                platformio_env="nrf52",
+                firmware_tag="v2.8.1",
+                firmware_sha=sha_built,
+                prefs_jsonc="{}\n",
+            )
+            with connection(config) as conn:
+                conn.execute(
+                    "UPDATE build_requests SET status='succeeded', created_at=?, started_at=?, finished_at=? WHERE id=?",
+                    (naive(60), naive(60), naive(40), finished["id"]),
+                )
+                conn.execute(
+                    "INSERT INTO warm_marks (firmware_id, firmware_sha, platformio_env, marked_at) VALUES (?, ?, ?, ?)",
+                    ("meshtastic", sha_marked, "nrf52", naive(30)),
+                )
+
+            for sha in (sha_built, sha_marked):
+                with self.subTest(sha=sha):
+                    queued = create_build_request(
+                        config,
+                        device_id="nrf52",
+                        platformio_env="nrf52",
+                        firmware_tag="v2.8.1",
+                        firmware_sha=sha,
+                        prefs_jsonc="{}\n",
+                    )
+                    handler = RecordingHandler(config)
+                    handler.path = f"/api/builds/{queued['public_token']}"
+                    handler.do_GET()
+                    self.assertEqual(handler.status, HTTPStatus.OK)
+                    self.assertEqual(handler.payload["queue"]["estimateCache"], "warm")
+                    # Direct call too, with a naive `now`.
+                    view = queue_view(
+                        config,
+                        get_build_by_token(config, queued["public_token"]),
+                        now=now.replace(tzinfo=None),
+                        families=FAMILIES,
+                    )
+                    self.assertEqual(view["estimateCache"], "warm")
+                    with connection(config) as conn:
+                        conn.execute("DELETE FROM build_requests WHERE id=?", (queued["id"],))
 
 
 class RecordingHandler(MeshtasticBuilderHandler):

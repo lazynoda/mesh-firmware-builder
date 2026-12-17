@@ -52,7 +52,8 @@ Important columns:
 - `artifact_size_bytes`: ZIP size.
 - `ccache_hits`, `ccache_total`: nullable `INTEGER` columns holding the ccache
   hits and total cacheable calls parsed from a succeeded build's log. `NULL` on
-  older rows, failed builds, and builds whose log has no ccache block.
+  older rows, failed builds, and builds whose log has no ccache block (or one
+  that could not be parsed: that never fails the build).
 - `expires_at`: download expiry timestamp.
 
 ## `warm_marks`

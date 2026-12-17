@@ -1055,12 +1055,18 @@ function byteArrayLength(value) {
   return matches ? matches.length : 0;
 }
 
+// What the firmware sees, as on the server (submissions.block_position_on_event_channel,
+// parsed like jsonc._parse_int_string): on iff the value is an integer, or a
+// digit-only string, that is non-zero. "00", "0", 0, "" and absent are off.
+function blockPositionOnEventChannel(value) {
+  if (typeof value === "number") return Number.isInteger(value) && value !== 0;
+  if (typeof value === "string" && /^[0-9]+$/.test(value)) return Number(value) !== 0;
+  return false;
+}
+
 function jentasticEventChannelPskInvalid(prefs) {
   if (!prefs || $("firmwareId").value !== "jentastic") return false;
-  const block = prefs.USERPREFS_BLOCK_POSITION_ON_EVENT_CHANNEL;
-  if (block === undefined || ["", "0", "false"].includes(String(block).trim().toLowerCase())) {
-    return false;
-  }
+  if (!blockPositionOnEventChannel(prefs.USERPREFS_BLOCK_POSITION_ON_EVENT_CHANNEL)) return false;
   if (!("USERPREFS_CHANNEL_0_PSK" in prefs)) return false;
   const length = byteArrayLength(prefs.USERPREFS_CHANNEL_0_PSK);
   return length !== 16 && length !== 32;
@@ -1565,7 +1571,9 @@ function updatePrefsPreview() {
     $("prefsJsonc").value = prefsPreviewText(prefs);
     // build-notes.js: patches, escaped values and warnings for this exact file.
     if (typeof renderBuildNotes === "function") renderBuildNotes(prefs);
-    if (state.statusIsError) {
+    // A refused submit keeps its status line for as long as its field error
+    // shows (a re-render or a language switch must not turn it into "Ready.").
+    if (state.statusIsError && !state.channel0PskError) {
       setStatusKey("status.ready");
     }
     return true;
@@ -1825,7 +1833,14 @@ function bindEvents() {
     renderTtlNotice();
     renderExtraPrefs();
     renderChannels();
-    if (state.statusKey) setStatus(t(state.statusKey), state.statusIsError, state.statusKey);
+    // Both re-renders refresh the preview, which turns an error status into
+    // "Ready.". A refused submit still shows its field error, so the status line
+    // is rebuilt from that error state, in the new language.
+    if (state.channel0PskError) {
+      setStatus(t("error.eventChannelPsk"), true, "error.eventChannelPsk");
+    } else if (state.statusKey) {
+      setStatus(t(state.statusKey), state.statusIsError, state.statusKey);
+    }
     if (state.lastBuild) showBuild(state.lastBuild);
   });
 }

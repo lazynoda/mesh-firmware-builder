@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import contextlib
+import io
 import os
 from pathlib import Path
 import sqlite3
@@ -249,6 +251,56 @@ class CcacheParsingAndWorkerTests(unittest.TestCase):
                     set(item),
                     {"createdAt", "firmware", "version", "board", "options", "status", "reason"},
                 )
+
+    def test_ccache_parsing_error_never_fails_a_build(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            config = temp_config(Path(tmp))
+            initialize_database(config)
+            config.artifact_dir.mkdir(parents=True, exist_ok=True)
+            warm_log = (CCACHE_FIXTURES / "warm-tbeam-high-hits.txt").read_text(encoding="utf-8")
+            secret_log = warm_log + "\n-DUSERPREFS_NETWORK_WIFI_PSK=\\\"hunter2\\\"\n"
+            row = create_build_request(
+                config,
+                device_id="tbeam",
+                platformio_env="tbeam",
+                firmware_tag="v2.8.3.65961e2",
+                firmware_sha=SHA_A,
+                prefs_jsonc='{"USERPREFS_NETWORK_WIFI_PSK": "hunter2"}\n',
+            )
+            zip_path = config.artifact_dir / "dummy.zip"
+            zip_path.write_bytes(b"zip")
+
+            stdout = io.StringIO()
+            with (
+                mock.patch.object(
+                    worker,
+                    "run_build",
+                    return_value=BuildArtifact(path=zip_path, sha256="cc", size_bytes=3, log=secret_log),
+                ),
+                mock.patch.object(
+                    worker,
+                    "parse_ccache_stats",
+                    side_effect=ValueError("cannot parse: -DUSERPREFS_NETWORK_WIFI_PSK=hunter2"),
+                ),
+                contextlib.redirect_stdout(stdout),
+            ):
+                self.assertTrue(worker.process_one(config, "w1"))
+
+            stored = get_build_by_token(config, row["public_token"])
+            self.assertEqual(stored["status"], "succeeded")
+            self.assertEqual(stored["artifact_path"], str(zip_path))
+            self.assertEqual(stored["artifact_sha256"], "cc")
+            self.assertIsNone(stored["error_code"])
+            self.assertIsNone(stored["ccache_hits"])
+            self.assertIsNone(stored["ccache_total"])
+
+            # One line about it, naming neither the log nor the prefs.
+            output = stdout.getvalue()
+            ccache_lines = [line for line in output.splitlines() if "ccache" in line]
+            self.assertEqual(len(ccache_lines), 1, output)
+            self.assertIn("ValueError", ccache_lines[0])
+            self.assertNotIn("hunter2", output)
+            self.assertNotIn("USERPREFS", output)
 
 
 class MarkWarmCliTests(unittest.TestCase):

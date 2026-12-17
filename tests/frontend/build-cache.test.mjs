@@ -116,6 +116,22 @@ describe("build page compiler cache reuse", () => {
     );
   });
 
+  test("keeps the percentage, even 0 %, whenever cacheHits > 0 (1 / 2784)", async () => {
+    // floor(100 * 1 / 2784) = 0, but one hit is not a first build.
+    const dom = await openBuildPermalink({ cacheHits: 1, cacheTotal: 2784, lang: "es" });
+    const status = dom.window.document.getElementById("buildStatus");
+    assert.equal(
+      status.querySelector(".queue-info")?.textContent,
+      "0 % reutilizado de builds anteriores",
+    );
+
+    dom.window.eval('setLang("en")');
+    assert.equal(
+      status.querySelector(".queue-info")?.textContent,
+      "0% reused from earlier builds",
+    );
+  });
+
   test("shows first-build message in ES and EN when cacheHits == 0 and cacheTotal > 0", async () => {
     const dom = await openBuildPermalink({ cacheHits: 0, cacheTotal: 2784, lang: "es" });
     const status = dom.window.document.getElementById("buildStatus");

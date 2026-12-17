@@ -127,4 +127,62 @@ describe("Jentastic event-channel PSK rule", () => {
     await page.global("submitBuild(new Event('submit', { cancelable: true }))");
     assert.equal(posts.length, 5);
   });
+
+  test("after a refusal, a language switch keeps the status line on the refusal, and fixing the key clears it", async () => {
+    const page = await namedJentastic();
+    const posts = wireSubmitCapture(page);
+    page.set("blockPositionOnEvent", true);
+
+    await page.global("submitBuild(new Event('submit', { cancelable: true }))");
+    assert.equal(posts.length, 0);
+    assert.equal(page.$("channel0PskError").hidden, false);
+    assert.equal(page.statusError(), MSG_ES);
+
+    page.global('setLang("en")');
+    assert.equal(page.$("channel0PskError").hidden, false);
+    assert.equal(page.$("channel0PskError").textContent, MSG_EN);
+    assert.equal(page.$("statusText").textContent, MSG_EN);
+    assert.equal(page.statusError(), MSG_EN);
+
+    // Fixing the key clears both the field error and the status line.
+    const pskInput = page.document.querySelector('.channel-row[data-index="0"] input[data-field="psk"]');
+    pskInput.value = KEY_16_B64;
+    page.fire(pskInput, "input");
+    assert.equal(page.$("channel0PskError").hidden, true);
+    assert.equal(page.statusError(), null);
+    assert.equal(page.$("statusText").textContent, "Ready.");
+
+    // And a later language switch does not bring the refusal back.
+    page.global('setLang("es")');
+    assert.equal(page.statusError(), null);
+    assert.equal(page.$("statusText").textContent, "Listo.");
+  });
+
+  test("the option counts as on only for a non-zero integer, as the firmware sees it (\"00\" does not block)", async () => {
+    const page = await namedJentastic();
+    const cases = [
+      ["00", false],
+      ["0", false],
+      [0, false],
+      ["", false],
+      [undefined, false],
+      ["1", true],
+      [1, true],
+      ["01", true],
+    ];
+    for (const [value, blocks] of cases) {
+      const prefs = { USERPREFS_CHANNEL_0_PSK: "{ 0x01 }" };
+      if (value !== undefined) prefs.USERPREFS_BLOCK_POSITION_ON_EVENT_CHANNEL = value;
+      assert.equal(
+        page.global(`jentasticEventChannelPskInvalid(${JSON.stringify(prefs)})`),
+        blocks,
+        `value ${JSON.stringify(value)} with a 1-byte key`,
+      );
+    }
+
+    // "00" with a 1-byte key does not refuse: no field error, no throw.
+    page.global('state.lastPrefs = { USERPREFS_BLOCK_POSITION_ON_EVENT_CHANNEL: "00", USERPREFS_CHANNEL_0_PSK: "{ 0x01 }" }');
+    page.global("validateEventChannelPsk()");
+    assert.equal(page.$("channel0PskError").hidden, true);
+  });
 });

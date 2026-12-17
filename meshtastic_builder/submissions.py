@@ -9,7 +9,7 @@ from .db import create_build_request, public_build_view
 from .board_catalog import get_device_for_build
 from .firmware import get_userprefs_template, resolve_supported_version
 from .firmwares import VERSIONING_BRANCH, get_firmware
-from .jsonc import byte_array_length, validate_and_merge_userprefs
+from .jsonc import JsoncValidationError, _parse_int_string, byte_array_length, validate_and_merge_userprefs
 
 
 OWNER_NAME_KEYS = ("USERPREFS_CONFIG_OWNER_LONG_NAME", "USERPREFS_CONFIG_OWNER_SHORT_NAME")
@@ -18,10 +18,16 @@ JENTASTIC_EVENT_CHANNEL_PSK_ERROR = (
 )
 
 
-def _is_truthy_pref(value: Any) -> bool:
-    if value is None:
+def block_position_on_event_channel(value: Any) -> bool:
+    """Whether Jentastic compiles the event-channel position block, i.e. what
+    the firmware sees: on iff the value parses as an integer (as
+    `jsonc._parse_int_string` does: an int, or a digit-only string) and that
+    integer is non-zero. So "00", "0", 0, "" and absent are off; "1", 1 and
+    "01" are on. `static/app.js` mirrors this rule."""
+    try:
+        return _parse_int_string(value, "USERPREFS_BLOCK_POSITION_ON_EVENT_CHANNEL") != 0
+    except (JsoncValidationError, ValueError):
         return False
-    return str(value).strip().lower() not in ("", "0", "false")
 
 
 def _required_str(payload: dict[str, Any], key: str) -> str:
@@ -92,7 +98,7 @@ def create_build_submission(config: Config, payload: dict[str, Any]) -> dict[str
         )
     if (
         source.id == "jentastic"
-        and _is_truthy_pref(prefs.get("USERPREFS_BLOCK_POSITION_ON_EVENT_CHANNEL"))
+        and block_position_on_event_channel(prefs.get("USERPREFS_BLOCK_POSITION_ON_EVENT_CHANNEL"))
         and "USERPREFS_CHANNEL_0_PSK" in prefs
     ):
         psk_len = byte_array_length(str(prefs["USERPREFS_CHANNEL_0_PSK"]))

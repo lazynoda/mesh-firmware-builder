@@ -358,6 +358,43 @@ class SubmissionTests(unittest.TestCase):
                             self.assertEqual(status, HTTPStatus.CREATED, resp)
                             self.assertEqual(count_rows(), before + 1)
 
+                # The option is on iff the firmware sees a non-zero integer, each with a 1-byte key.
+                for block_off in ("00", "0", 0, None):
+                    with self.subTest(block_off=block_off):
+                        before = count_rows()
+                        status, resp = post_api(make_payload("jentastic", block_off, byte_array(1)))
+                        self.assertEqual(status, HTTPStatus.CREATED, resp)
+                        self.assertEqual(count_rows(), before + 1)
+                for block_on in ("1", 1, "01"):
+                    with self.subTest(block_on=block_on):
+                        before = count_rows()
+                        status, resp = post_api(make_payload("jentastic", block_on, byte_array(1)))
+                        self.assertEqual(status, HTTPStatus.BAD_REQUEST)
+                        self.assertEqual(resp, {"error": JENTASTIC_EVENT_CHANNEL_PSK_ERROR})
+                        self.assertEqual(count_rows(), before)
+                # "" is not an integer: the value check refuses it first, never the event-channel rule.
+                before = count_rows()
+                status, resp = post_api(make_payload("jentastic", "", byte_array(1)))
+                self.assertEqual(status, HTTPStatus.BAD_REQUEST)
+                self.assertNotEqual(resp, {"error": JENTASTIC_EVENT_CHANNEL_PSK_ERROR})
+                self.assertEqual(count_rows(), before)
+
+    def test_event_channel_block_is_on_iff_the_firmware_sees_a_nonzero_integer(self):
+        from meshtastic_builder.submissions import block_position_on_event_channel
+
+        for value, expected in (
+            ("00", False),
+            ("0", False),
+            (0, False),
+            ("", False),
+            (None, False),  # absent
+            ("1", True),
+            (1, True),
+            ("01", True),
+        ):
+            with self.subTest(value=value):
+                self.assertIs(block_position_on_event_channel(value), expected)
+
 
 if __name__ == "__main__":
     unittest.main()

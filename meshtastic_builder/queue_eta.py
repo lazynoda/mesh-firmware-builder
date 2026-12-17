@@ -13,7 +13,7 @@ ahead.
 from __future__ import annotations
 
 import statistics
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any, Iterable
 
 from .config import Config
@@ -25,6 +25,11 @@ from .devices import load_devices
 SAMPLE_SIZE = 10
 # Successful builds read per request. The table is small; this only caps it.
 HISTORY_LIMIT = 500
+# Completed builds read per status poll to decide which (firmware, commit, env)
+# triples are warm: an upper bound on the rows one poll reads, newest first by
+# `finished_at, id`. Classification is exact within that window; a triple built
+# only before it counts as cold (unless `mark-warm` recorded it).
+WARM_HISTORY_LIMIT = 5000
 # Used when this instance has never finished a build.
 DEFAULT_SECONDS = 15 * 60
 # A running build past this multiple of its estimate is probably stuck, so the
@@ -39,22 +44,27 @@ CACHE_COLD = "cold"
 
 
 def _seconds_between(start: str | None, end: str | None) -> float | None:
-    if not start or not end:
+    start_dt = _parse_time(start)
+    end_dt = _parse_time(end)
+    if start_dt is None or end_dt is None:
         return None
-    try:
-        seconds = (parse_iso(end) - parse_iso(start)).total_seconds()
-    except (TypeError, ValueError):
-        return None
+    seconds = (end_dt - start_dt).total_seconds()
     return seconds if seconds > 0 else None
 
 
 def _parse_time(value: str | None) -> datetime | None:
+    """Timezone-aware UTC, so rows written by hand (SQL, older code) without an
+    offset compare with `utc_now()` instead of raising TypeError. A value
+    without tzinfo is taken as UTC."""
     if not value:
         return None
     try:
-        return parse_iso(value)
+        parsed = parse_iso(value)
     except (TypeError, ValueError):
         return None
+    if parsed.tzinfo is None:
+        return parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
 
 
 def _build_triple(item: Any) -> tuple[str, str, str]:
@@ -171,6 +181,7 @@ def queue_view(
     if status not in ("queued", "running"):
         return None
     now = now or utc_now()
+    now = now.replace(tzinfo=timezone.utc) if now.tzinfo is None else now.astimezone(timezone.utc)
     families = board_families(config) if families is None else families
     initialize_database(config)
     with connection(config) as conn:
@@ -199,8 +210,10 @@ def queue_view(
             FROM build_requests
             WHERE status IN ('succeeded', 'expired')
               AND finished_at IS NOT NULL
-            ORDER BY finished_at ASC, id ASC
-            """
+            ORDER BY finished_at DESC, id DESC
+            LIMIT ?
+            """,
+            (WARM_HISTORY_LIMIT,),
         ).fetchall()
         warm_mark_rows = conn.execute(
             """
@@ -210,9 +223,10 @@ def queue_view(
         ).fetchall()
 
     # Earliest two completions per triple are enough to answer whether another
-    # build (`id != exclude_id`) finished before a given timestamp.
+    # build (`id != exclude_id`) finished before a given timestamp. The rows
+    # come newest first (for the LIMIT), so walk them oldest first.
     earliest_finished: dict[tuple[str, str, str], list[tuple[datetime, int]]] = {}
-    for item in completed_rows:
+    for item in reversed(completed_rows):
         fin_dt = _parse_time(item["finished_at"])
         if fin_dt is None:
             continue
@@ -272,12 +286,10 @@ def queue_view(
     own_estimate, basis = estimator.estimate(row["platformio_env"], own_cache)
 
     def elapsed_since(start: str | None) -> float:
-        if not start:
+        start_dt = _parse_time(start)
+        if start_dt is None:
             return 0.0
-        try:
-            return max((now - parse_iso(start)).total_seconds(), 0.0)
-        except (TypeError, ValueError):
-            return 0.0
+        return max((now - start_dt).total_seconds(), 0.0)
 
     if status == "running":
         elapsed = elapsed_since(row.get("started_at"))
