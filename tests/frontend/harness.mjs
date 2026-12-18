@@ -104,17 +104,37 @@ function apiResponse(url, profiles) {
   }
 }
 
-function fakeFetch(window, profiles) {
+function fakeResponse(window, status, text) {
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    text: async () => text,
+    json: async () => window.JSON.parse(text),
+  };
+}
+
+function fakeFetch(window, profiles, profilesApi, onProfilesSettled) {
   return async (url) => {
-    const body = apiResponse(String(url), profiles);
-    if (body === undefined) throw new Error(`Unexpected request in test: ${url}`);
-    const text = typeof body === "string" ? body : JSON.stringify(body);
-    return {
-      ok: true,
-      status: 200,
-      text: async () => text,
-      json: async () => window.JSON.parse(text),
-    };
+    const parsed = new URL(String(url), "http://builder.test");
+    try {
+      if (parsed.pathname === "/api/profiles" && profilesApi) {
+        if (profilesApi.reject) {
+          throw profilesApi.reject instanceof Error ? profilesApi.reject : new Error("Network error");
+        }
+        const status = profilesApi.status ?? 200;
+        let text;
+        if ("text" in profilesApi) text = profilesApi.text;
+        else if ("json" in profilesApi) text = JSON.stringify(profilesApi.json);
+        else text = JSON.stringify({ profiles });
+        return fakeResponse(window, status, text);
+      }
+      const body = apiResponse(String(url), profiles);
+      if (body === undefined) throw new Error(`Unexpected request in test: ${url}`);
+      const text = typeof body === "string" ? body : JSON.stringify(body);
+      return fakeResponse(window, 200, text);
+    } finally {
+      if (parsed.pathname === "/api/profiles") onProfilesSettled?.();
+    }
   };
 }
 
@@ -243,6 +263,7 @@ export async function openBuilder({
   device = "heltec-v4",
   url = "http://builder.test/",
   profilesDir = join(ROOT, "profiles"),
+  profilesApi = null,
   lang = "es",
 } = {}) {
   const profiles = loadProfilesFromDir(profilesDir);
@@ -258,7 +279,10 @@ export async function openBuilder({
   virtualConsole.on("jsdomError", (error) => page.errors.push(error));
   const { window } = dom;
   window.localStorage.setItem("mb-lang", lang);
-  window.fetch = fakeFetch(window, profiles);
+  let profilesSettled = false;
+  window.fetch = fakeFetch(window, profiles, profilesApi, () => {
+    profilesSettled = true;
+  });
   window.TextEncoder = TextEncoder;
   window.HTMLDialogElement.prototype.showModal = function showModal() {
     this.open = true;
@@ -272,8 +296,15 @@ export async function openBuilder({
   for (const { source, filename } of SCRIPT_FILES) {
     vm.runInContext(source, vmContext, { filename });
   }
+  const urlProfileRequested = new URL(url, "http://builder.test").searchParams.has("profile");
   try {
-    await waitFor(() => page.ready("meshtastic") && page.global("state.profilesReady"), "first render");
+    await waitFor(
+      () =>
+        page.ready("meshtastic") &&
+        profilesSettled &&
+        (!urlProfileRequested || !page.$("importNotice").hidden),
+      "first render",
+    );
   } catch (error) {
     throw page.errors[0] || new Error(`${error.message}; status: ${page.$("statusText").textContent}`);
   }

@@ -38,7 +38,9 @@ All three top-level fields are required and unknown fields are refused:
   language: **profile names and tags are never translated** (no per-language
   variants and no keys in `static/i18n.js`).
 - `tags`: array of 1–10 non-blank strings, each at most 30 characters. Used only
-  for popup search alongside `name` (`comboNormalize`).
+  for popup search alongside `name` and the profile `id`, after folding accents
+  and `ñ` to `n` (so `espana`, `españa`, `spain`, `sfn` and `spain-sfn` all find
+  the España SFN profile).
 - `config`: non-empty object mapping `USERPREFS_*` keys to string values or
   `null`, written the way the page's preview and userPrefs import use them (for
   example `"USERPREFS_CHANNEL_0_PSK": "{ 0x01 }"`,
@@ -80,9 +82,18 @@ templates. Any issue prints `<file>[: <key>]: <reason>` and exits non-zero. The
 `Profiles` job in `.github/workflows/ci.yml` runs this check on every push and
 pull request.
 
-At runtime (`GET /api/profiles`), a profile that fails validation is skipped
-with a single warning log line naming only the file and reason (never config
-values), so the remaining profiles still load without a `5xx`.
+In the Docker image the runtime does **not** check profile keys against firmware
+templates: the image has no `tests/fixtures/frontend/` directory, so only CI's
+`validate-profiles` job does that check. Contributors must run
+`python3 -B -m meshtastic_builder validate-profiles` locally before submitting
+a profile.
+
+At runtime (`GET /api/profiles`), a broken, malformed or unreadable profile
+file (invalid JSON, an unreadable `.json` or `.png`, an over-long number or any
+other validation failure) is skipped with one warning per file and reason per
+process, naming only the bare file name and reason (never exception text,
+config values or filesystem paths), so the remaining profiles still load and
+the endpoint answers `200` and never a `5xx`.
 
 ## How Applying a Profile Works
 
@@ -91,9 +102,10 @@ form, next to "Importar userPrefs" / "Import userPrefs". If `/api/profiles`
 returns no profiles, the button is hidden.
 
 1. **Popup.** The button opens a `<dialog>` styled like the import dialog, with
-   a search box focused on open. Search filters by the normalised name or any
-   normalised tag (`comboNormalize`, substring match); no match shows a short
-   message. Rows appear in the order `/api/profiles` returns them. Each row is
+   a search box focused on open. Search filters by the accent-folded,
+   normalised name, any tag or the profile id (substring match; `espana`,
+   `españa`, `spain`, `sfn` and `spain-sfn` all find España SFN); no match shows
+   a short message. Rows appear in the order `/api/profiles` returns them. Each row is
    a real `<button type="button">` with the PNG icon (`alt=""`, file at most
    96x64, shown 32 px tall, width from its aspect ratio, at most 48 px wide)
    and the profile name, plus a small second line with the
@@ -112,11 +124,17 @@ returns no profiles, the button is hidden.
    through the same per-key and per-block appliers as the `userPrefs.jsonc`
    import (`static/prefs-import.js`). After applying, the notice above the form
    says `"Perfil aplicado: {name}."` / `"Profile applied: {name}."`, followed by
-   the ignored/mismatch lines when there are any.
+   the ignored/mismatch lines when there are any. Applying always completes even
+   if an unrelated form field is invalid (for example a short name over 4
+   bytes): the applied notice is still shown as a warning together with the
+   form's own error message.
    - **Channels:** any `USERPREFS_CHANNEL_*` (or `USERPREFS_CHANNELS_TO_WRITE`)
      entry replaces the whole channel list (channel count from
      `USERPREFS_CHANNELS_TO_WRITE` or highest index + 1, capped at the selected
-     firmware version's channel limit).
+     firmware version's channel limit). A profile that sets
+     `USERPREFS_LORACONFIG_MODEM_PRESET` without any `USERPREFS_CHANNEL_*` key
+     renames channel 0 after the preset, exactly as picking that preset by hand
+     does (for example `SHORT_FAST` -> `ShortFast`).
    - **Unsupported keys:** keys or enum values the selected firmware version
      does not support are reported in the notice above the form using the same
      wording and mechanism as the import notice, while the remaining keys still

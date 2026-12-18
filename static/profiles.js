@@ -16,12 +16,22 @@ function touchedProfileGroups(profile) {
   return previewGroups(combined, { includeAllExtras: true });
 }
 
+// Profile search folds accents and ñ (NFD + combining marks) on both sides, then
+// normalises like the shared combobox search without changing widgets.js.
+function profileNormalize(text) {
+  return text
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, "");
+}
+
 function profileRowHtml(profile) {
   const blocks = profileGroups(profile)
     .map((group) => group.label)
     .join(", ");
-  const tags = profile.tags.map(comboNormalize).join(" ");
-  return `<button class="profile-row" type="button" data-profile="${escapeHtml(profile.id)}" data-name="${escapeHtml(comboNormalize(profile.name))}" data-tags="${escapeHtml(tags)}">
+  const tags = profile.tags.map(profileNormalize).join(" ");
+  return `<button class="profile-row" type="button" data-profile="${escapeHtml(profile.id)}" data-name="${escapeHtml(profileNormalize(profile.name))}" data-tags="${escapeHtml(tags)}" data-id="${escapeHtml(profileNormalize(profile.id))}">
     <img class="profile-icon" src="${escapeHtml(profile.icon)}" alt="">
     <span class="profile-row-text">
       <span class="profile-row-name">${escapeHtml(profile.name)}</span>
@@ -33,12 +43,13 @@ function profileRowHtml(profile) {
 function profileMatches(row, query) {
   return (
     row.dataset.name.includes(query) ||
-    row.dataset.tags.split(" ").some((tag) => tag.includes(query))
+    row.dataset.tags.split(" ").some((tag) => tag.includes(query)) ||
+    row.dataset.id.includes(query)
   );
 }
 
 function filterProfileList() {
-  const query = comboNormalize($("profileSearch").value);
+  const query = profileNormalize($("profileSearch").value);
   let visible = 0;
   for (const row of $("profileList").querySelectorAll(".profile-row")) {
     row.hidden = query !== "" && !profileMatches(row, query);
@@ -54,11 +65,6 @@ function renderProfileList() {
     .forEach((row, index) => {
       const profile = profileCatalog[index];
       row.addEventListener("click", () => applyProfileAndClose(profile));
-      row.addEventListener("keydown", (event) => {
-        if (!["Enter", " "].includes(event.key)) return;
-        event.preventDefault();
-        applyProfileAndClose(profile);
-      });
     });
   filterProfileList();
 }
@@ -74,19 +80,47 @@ function closeProfilePicker() {
   $("profilePickerDialog").close();
 }
 
+function syncProfileChannelName(profile, previousPresetChannelName) {
+  const hasPreset = "USERPREFS_LORACONFIG_MODEM_PRESET" in profile.config;
+  const hasChannels = Object.keys(profile.config).some((key) => key.startsWith("USERPREFS_CHANNEL_"));
+  if (hasPreset && !hasChannels) {
+    // applyPrefEntries() tracks the selected preset after writing it. Restore the
+    // previous baseline so syncPresetChannelName() renames channel 0 under the
+    // same rule as a manual preset change (and leaves a typed name alone).
+    state.presetChannelName = previousPresetChannelName;
+    syncPresetChannelName();
+  }
+}
+
 function applyProfile(profile) {
   const groups = touchedProfileGroups(profile);
   resetFormBlocks(groups.map((group) => group.id));
+  const previousPresetChannelName = state.presetChannelName;
   const parsed = splitPrefsAndMacros(profile.config);
   const ignored = applyPrefEntries(parsed);
-  const mismatched = importMismatches(parsed);
   appliedProfile = profile;
-  updatePrefsPreview();
+  syncProfileChannelName(profile, previousPresetChannelName);
 
   const lines = [t("profile.applied", { name: profile.name })];
   if (ignored.length) lines.push(t("import.ignored", { keys: ignored.join(", ") }));
-  if (mismatched.length) lines.push(t("import.mismatch", { keys: mismatched.join(", ") }));
-  setFormNotice(lines.join(" "), lines.length > 1);
+  let error = null;
+  try {
+    const mismatched = importMismatches(parsed);
+    if (mismatched.length) lines.push(t("import.mismatch", { keys: mismatched.join(", ") }));
+  } catch (caught) {
+    error = caught;
+  }
+  try {
+    updatePrefsPreview();
+  } catch (caught) {
+    error = caught;
+  }
+  if (error) {
+    lines.push(error.message);
+    setFormNotice(lines.join(" "), true);
+  } else {
+    setFormNotice(lines.join(" "), lines.length > 1);
+  }
 }
 
 function applyProfileAndClose(profile) {
@@ -95,9 +129,17 @@ function applyProfileAndClose(profile) {
 }
 
 async function loadProfiles() {
-  const { profiles } = await fetchJson("/api/profiles");
-  profileCatalog = profiles;
-  $("openProfile").hidden = !profiles.length;
+  try {
+    const payload = await fetchJson("/api/profiles");
+    if (!payload || !Array.isArray(payload.profiles)) {
+      profileCatalog = [];
+    } else {
+      profileCatalog = payload.profiles;
+    }
+  } catch {
+    profileCatalog = [];
+  }
+  $("openProfile").hidden = !profileCatalog.length;
 }
 
 function applyUrlProfile() {

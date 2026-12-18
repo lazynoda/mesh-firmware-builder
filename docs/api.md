@@ -189,9 +189,12 @@ Lists the validated regional mesh profiles from [`profiles/`](profiles.md),
 sorted case-insensitively by `name`. Profile names and tags are returned
 verbatim and never translated. Profile ids and file names are in English (for
 example `spain-sfn`); the visible `name` may be in the mesh's own language.
-Icons are PNGs at most 96x64 pixels. If a file under `profiles/` fails
-validation at runtime, it is skipped with one warning log line (file and reason
-only, no values) rather than failing the endpoint.
+Icons are PNGs at most 96x64 pixels. If a file under `profiles/` is broken or
+fails validation at runtime (invalid JSON, unreadable `.json`/`.png`, an
+over-long number or any other validation failure), it is skipped with one
+warning log line per file and reason per process (bare file name and reason
+only, no exception text, values or paths), so the endpoint still answers `200`
+with the good profiles and never a `5xx`.
 
 The page exposes these profiles through the "Choose profile" button and its
 popup; `/?profile=<id>` applies one directly. See [Mesh Profiles](profiles.md).
@@ -216,7 +219,9 @@ popup; `/?profile=<id>` applies one directly. See [Mesh Profiles](profiles.md).
 
 Serves a profile's PNG icon (`Content-Type: image/png`). `<id>` is checked
 against `^[a-z0-9]+(-[a-z0-9]+)*$` (at most 40 characters) before any filesystem
-access; invalid or unknown ids return `404`. `HEAD` is also supported.
+access; invalid or unknown ids return `404`. Only icons of profiles listed by
+`GET /api/profiles` are served, so a profile skipped for invalid JSON or a
+validation error also answers `404` here. `HEAD` is also supported.
 
 ## `POST /api/builds`
 

@@ -15,6 +15,7 @@ from .jsonc import (
     ENUM_KEYS,
     FLOAT_RANGE_KEYS,
     KEY_RE,
+    MAX_INT_DIGITS,
     PLAIN_DECIMAL_RE,
     PLAIN_INT_RE,
     SIGNED_INT_RANGE_KEYS,
@@ -26,6 +27,7 @@ from .jsonc import (
 
 
 LOGGER = logging.getLogger(__name__)
+_LOGGED_PROFILE_ISSUES: set[tuple[str, str]] = set()
 
 PROFILE_ID_RE = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 MAX_PROFILE_ID_LEN = 40
@@ -131,12 +133,16 @@ def _validate_code_option_value(value: str, spec: dict[str, Any]) -> str | None:
     if spec.get("type") == "float":
         if not PLAIN_DECIMAL_RE.fullmatch(value):
             return f"must be a decimal number between {spec['min']} and {spec['max']}"
+        if len(value.split(".", 1)[0].lstrip("-")) > MAX_INT_DIGITS:
+            return "invalid value"
         num_f = float(value)
         if not (spec["min"] <= num_f <= spec["max"]):
             return f"must be between {spec['min']} and {spec['max']}"
         return None
     if not (value.isascii() and PLAIN_INT_RE.fullmatch(value)):
         return "must be an integer"
+    if len(value.lstrip("-")) > MAX_INT_DIGITS:
+        return "invalid value"
     num_i = int(value)
     if "choices" in spec:
         return None if num_i in spec["choices"] else f"must be one of {spec['choices']}"
@@ -187,13 +193,21 @@ def _validate_single_profile(
     if not icon_path.is_file():
         issues.append(ProfileIssue(icon_path.name, None, "missing icon file"))
     else:
-        icon_error = validate_icon_bytes(icon_path.read_bytes())
-        if icon_error is not None:
-            issues.append(ProfileIssue(icon_path.name, None, icon_error))
+        try:
+            icon_data = icon_path.read_bytes()
+        except OSError:
+            issues.append(ProfileIssue(icon_path.name, None, "unreadable file"))
+        else:
+            icon_error = validate_icon_bytes(icon_data)
+            if icon_error is not None:
+                issues.append(ProfileIssue(icon_path.name, None, icon_error))
 
     try:
         raw = json.loads(json_path.read_text(encoding="utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError):
+    except OSError:
+        issues.append(ProfileIssue(file_name, None, "unreadable file"))
+        return issues, None
+    except Exception:
         issues.append(ProfileIssue(file_name, None, "invalid JSON"))
         return issues, None
 
@@ -304,15 +318,18 @@ def _scan_profiles_dir(
 
     valid_profiles: list[dict[str, Any]] = []
     for stem, json_path in sorted(json_files.items()):
-        profile_issues, profile = _validate_single_profile(
-            stem,
-            json_path,
-            profiles_dir / f"{stem}.png",
-            duplicate_lowers=duplicate_lowers,
-            always_written=always_written,
-            macro_specs=macro_specs,
-            allowed_keys=full_allowed,
-        )
+        try:
+            profile_issues, profile = _validate_single_profile(
+                stem,
+                json_path,
+                profiles_dir / f"{stem}.png",
+                duplicate_lowers=duplicate_lowers,
+                always_written=always_written,
+                macro_specs=macro_specs,
+                allowed_keys=full_allowed,
+            )
+        except Exception:
+            profile_issues, profile = [ProfileIssue(json_path.name, None, "invalid value")], None
         if profile is not None:
             valid_profiles.append(profile)
         else:
@@ -386,6 +403,10 @@ def load_profiles(root_dir: Path, templates_dir: Path | None = None) -> list[dic
     allowed_keys = template_keys_from_dir(tpl_dir) if tpl_dir is not None else None
     _issues, profiles, warnings = _scan_profiles_dir(root_dir, allowed_keys)
     for file_name, reason in warnings:
+        logged_key = (str((root_dir / "profiles" / file_name).resolve()), reason)
+        if logged_key in _LOGGED_PROFILE_ISSUES:
+            continue
+        _LOGGED_PROFILE_ISSUES.add(logged_key)
         LOGGER.warning("Skipping invalid profile %s: %s", file_name, reason)
     return profiles
 
@@ -396,12 +417,6 @@ def load_profile_icon(root_dir: Path, icon_name: str) -> bytes | None:
     profile_id = icon_name.removesuffix(".png")
     if not is_valid_profile_id(profile_id):
         return None
-    profiles_dir = root_dir / "profiles"
-    icon_path = profiles_dir / f"{profile_id}.png"
-    json_path = profiles_dir / f"{profile_id}.json"
-    if not icon_path.is_file() or not json_path.is_file():
+    if not any(profile["id"] == profile_id for profile in load_profiles(root_dir)):
         return None
-    data = icon_path.read_bytes()
-    if validate_icon_bytes(data) is not None:
-        return None
-    return data
+    return (root_dir / "profiles" / f"{profile_id}.png").read_bytes()

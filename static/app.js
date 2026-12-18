@@ -86,7 +86,6 @@ const state = {
   lastBuild: null,
   // Queue position and time estimate from the server, refreshed with every poll.
   lastQueue: null,
-  profilesReady: false,
 };
 
 const $ = (id) => document.getElementById(id);
@@ -1997,13 +1996,12 @@ if (buildViewToken) {
     .then(() => loadExistingBuild(buildViewToken))
     .catch((error) => setStatus(error.message, true));
 } else {
-  const initialLoads = [loadDevices(), loadBuildOptions(), loadFirmwares()];
-  if (typeof loadProfiles === "function") initialLoads.push(loadProfiles());
-  Promise.all(initialLoads)
+  const profilesLoad = typeof loadProfiles === "function" ? loadProfiles() : Promise.resolve();
+  Promise.all([loadDevices(), loadBuildOptions(), loadFirmwares()])
     .then(() => loadVersions(false))
+    .then(() => profilesLoad)
     .then(() => {
       if (typeof applyUrlProfile === "function") applyUrlProfile();
-      state.profilesReady = true;
     })
     .catch((error) => setStatus(error.message, true));
 }

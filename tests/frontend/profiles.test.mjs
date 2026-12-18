@@ -4,7 +4,7 @@
 
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
@@ -62,6 +62,16 @@ function searchProfiles(page, query) {
   input.value = query;
   page.fire(input, "input");
   return visibleProfileIds(page);
+}
+
+function assertBrokenProfilesApiLeavesPageWorking(page) {
+  assert.ok(page.global("state.versions.length") > 0);
+  assert.ok(Object.keys(page.global("state.deviceLabels")).length > 0);
+  assert.ok(page.$("deviceCombo").querySelectorAll(".combo-list li").length > 0);
+  assert.ok(page.global("state.templateKeys.size") > 0);
+  assert.equal(page.$("openProfile").hidden, true);
+  assert.equal(page.statusError(), null);
+  assert.deepEqual(page.errors, []);
 }
 
 function serverRoundTrip(payloads) {
@@ -476,15 +486,21 @@ describe("mesh profiles", () => {
   test("R2: Enter on a focused row applies (Space too)", async () => {
     const page = await openBuilder({ profilesDir: COMBINED_PROFILES_DIR });
     openProfilePopup(page);
-    const row = page.document.querySelector('#profileList .profile-row[data-profile="spain-sfn"]');
-    row.focus();
-    assert.equal(page.document.activeElement, row);
+    for (const row of page.document.querySelectorAll("#profileList .profile-row")) {
+      assert.equal(row.tagName, "BUTTON");
+      assert.equal(row.getAttribute("type"), "button");
+      row.focus();
+      assert.equal(page.document.activeElement, row);
+      for (const key of ["a", "Enter", " "]) {
+        const event = new page.window.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+        const notCancelled = row.dispatchEvent(event);
+        assert.equal(event.defaultPrevented, false, key);
+        assert.equal(notCancelled, true, key);
+        assert.equal(page.$("profilePickerDialog").open, true, key);
+      }
+    }
 
-    // A different key does not activate the row.
-    row.dispatchEvent(new page.window.KeyboardEvent("keydown", { key: "a", bubbles: true, cancelable: true }));
-    assert.equal(page.$("profilePickerDialog").open, true);
-
-    row.dispatchEvent(new page.window.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    page.document.querySelector('#profileList .profile-row[data-profile="spain-sfn"]').click();
     assert.equal(page.$("profilePickerDialog").open, false);
     assert.equal(page.prefs().USERPREFS_MQTT_ENABLED, "1");
     assert.equal(page.$("importNotice").textContent, "Perfil aplicado: España SFN.");
@@ -492,9 +508,121 @@ describe("mesh profiles", () => {
     openProfilePopup(page);
     const usRow = page.document.querySelector('#profileList .profile-row[data-profile="us-preset"]');
     usRow.focus();
-    usRow.dispatchEvent(new page.window.KeyboardEvent("keydown", { key: " ", bubbles: true, cancelable: true }));
+    usRow.click();
     assert.equal(page.$("profilePickerDialog").open, false);
     assert.equal(page.prefs().USERPREFS_CONFIG_LORA_REGION, "meshtastic_Config_LoRaConfig_RegionCode_US");
+  });
+
+  test("X1: /api/profiles answering 500 keeps the page working and the button hidden", async () => {
+    const page = await openBuilder({ profilesApi: { status: 500, json: { error: "boom" } } });
+    assertBrokenProfilesApiLeavesPageWorking(page);
+  });
+
+  test("X1: /api/profiles answering 400 keeps the page working and the button hidden", async () => {
+    const page = await openBuilder({ profilesApi: { status: 400, json: { error: "bad request" } } });
+    assertBrokenProfilesApiLeavesPageWorking(page);
+  });
+
+  test("X1: /api/profiles answering non-JSON keeps the page working and the button hidden", async () => {
+    const page = await openBuilder({ profilesApi: { status: 200, text: "<html>not json</html>" } });
+    assertBrokenProfilesApiLeavesPageWorking(page);
+  });
+
+  test("X1: /api/profiles network error keeps the page working and the button hidden", async () => {
+    const page = await openBuilder({ profilesApi: { reject: true } });
+    assertBrokenProfilesApiLeavesPageWorking(page);
+  });
+
+  test("X1: /api/profiles answering JSON without a profiles array keeps the page working and the button hidden", async () => {
+    for (const json of [null, { profiles: "not-an-array" }]) {
+      const page = await openBuilder({ profilesApi: { status: 200, json } });
+      assertBrokenProfilesApiLeavesPageWorking(page);
+    }
+  });
+
+  test("X2: short name ABCDE then España SFN shows the applied notice plus the form error as a warning", async () => {
+    const page = await openBuilder({ profilesDir: COMBINED_PROFILES_DIR });
+    page.set("shortName", "ABCDE");
+    clickProfile(page, "spain-sfn");
+    const notice = page.$("importNotice");
+    assert.ok(notice.textContent.startsWith("Perfil aplicado: España SFN."));
+    assert.ok(notice.textContent.includes("El nombre corto no puede superar 4 bytes."));
+    assert.equal(notice.classList.contains("status-warn"), true);
+    assert.deepEqual(page.errors, []);
+  });
+
+  test("X2: invalid field, España SFN, fix the name, then us-preset equals a fresh page with us-preset", async () => {
+    const invalid = await openBuilder({ profilesDir: COMBINED_PROFILES_DIR });
+    invalid.set("longName", "Nodo Prueba").set("shortName", "ABCDE");
+    clickProfile(invalid, "spain-sfn");
+    invalid.set("shortName", "PRUE");
+    clickProfile(invalid, "us-preset");
+
+    const fresh = await openBuilder({ profilesDir: COMBINED_PROFILES_DIR });
+    fresh.set("longName", "Nodo Prueba").set("shortName", "PRUE");
+    clickProfile(fresh, "us-preset");
+
+    assert.equal(invalid.previewText(), fresh.previewText());
+    assert.deepEqual(invalid.errors, []);
+  });
+
+  test("X2: applyUrlProfile with an invalid field still applies and warns", async () => {
+    const page = await openBuilder({ url: "http://builder.test/?profile=spain-sfn" });
+    page.set("shortName", "ABCDE");
+    page.global("applyUrlProfile()");
+    const notice = page.$("importNotice");
+    assert.ok(notice.textContent.startsWith("Perfil aplicado: España SFN."));
+    assert.ok(notice.textContent.includes("El nombre corto no puede superar 4 bytes."));
+    assert.equal(notice.classList.contains("status-warn"), true);
+    assert.deepEqual(page.errors, []);
+  });
+
+  test("X2: a throwing preview refresh still shows the applied notice as a warning", async () => {
+    const page = await openBuilder();
+    page.window.__originalUpdatePrefsPreview = page.global("updatePrefsPreview");
+    page.global(
+      "updatePrefsPreview = () => { if (appliedProfile) throw new Error('preview failed'); return window.__originalUpdatePrefsPreview(); };",
+    );
+    clickProfile(page, "spain-sfn");
+    const notice = page.$("importNotice");
+    assert.ok(notice.textContent.startsWith("Perfil aplicado: España SFN."));
+    assert.ok(notice.textContent.includes("preview failed"));
+    assert.equal(notice.classList.contains("status-warn"), true);
+    assert.deepEqual(page.errors, []);
+  });
+
+  test("X4.1: search finds España SFN by espana, españa, spain, sfn and spain-sfn", async () => {
+    const page = await openBuilder({ profilesDir: COMBINED_PROFILES_DIR, lang: "es" });
+    openProfilePopup(page);
+    for (const query of ["espana", "españa", "spain", "sfn", "spain-sfn"]) {
+      assert.deepEqual(searchProfiles(page, query), ["spain-sfn"], query);
+    }
+  });
+
+  test("X4.6: a preset profile without channel keys renames channel 0 like picking the preset by hand", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "mfb-preset-profile-"));
+    try {
+      writeFileSync(
+        join(dir, "short-fast.json"),
+        JSON.stringify({
+          name: "Short Fast Test",
+          tags: ["short"],
+          config: {
+            USERPREFS_CONFIG_LORA_REGION: "meshtastic_Config_LoRaConfig_RegionCode_EU_868",
+            USERPREFS_LORACONFIG_MODEM_PRESET: "meshtastic_Config_LoRaConfig_ModemPreset_SHORT_FAST",
+          },
+        }),
+      );
+      const applied = await openBuilder({ profilesDir: dir });
+      clickProfile(applied, "short-fast");
+      const fresh = await openBuilder();
+      fresh.set("modemPreset", "meshtastic_Config_LoRaConfig_ModemPreset_SHORT_FAST");
+      assert.equal(fresh.prefs().USERPREFS_CHANNEL_0_NAME, "ShortFast");
+      assert.equal(applied.prefs().USERPREFS_CHANNEL_0_NAME, fresh.prefs().USERPREFS_CHANNEL_0_NAME);
+      assert.deepEqual(applied.errors, []);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   test("ZIP = preview: España SFN preview submitted to the real server is stored and zipped byte-identical", async () => {

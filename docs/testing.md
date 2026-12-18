@@ -55,11 +55,12 @@ import round trip, on upstream 2.8 and 2.7, Jentastic and Nodastic.
 against `builder.stage_patches`, the escaped values against
 `jsonc._value_for_compiler`, and every note in Spanish and English.
 `profiles.test.mjs` checks the "Choose profile" button and popup, search by
-name and tag, per-block reset, the `"Perfil aplicado"` notice, and the
-`/?profile=<id>` direct apply. Every case is then sent through the real server
-path (`create_build_submission`, template merge, code options, fake worker) and
-the `userPrefs.jsonc` in the ZIP must equal the preview, and the radio settings
-must be the ones the form shows.
+accent-folded name, tag and id, per-block reset, the `"Perfil aplicado"` notice
+(including when an unrelated form field is invalid or `/api/profiles` fails),
+preset channel renaming, and the `/?profile=<id>` direct apply. Every case is
+then sent through the real server path (`create_build_submission`, template
+merge, code options, fake worker) and the `userPrefs.jsonc` in the ZIP must
+equal the preview, and the radio settings must be the ones the form shows.
 
 ```bash
 cd tests/frontend
@@ -79,7 +80,9 @@ on demand. It has three jobs:
 
 - **Tests:** the unit tests on Python 3.12 (the image's version) under
   `coverage run --branch` with 100% line and branch coverage enforced on
-  `meshtastic_builder/profiles.py`, `node --check` on `static/*.js`, the
+  `meshtastic_builder/profiles.py` (including a test that keeps
+  `GET /api/profiles`, `GET /profiles/<id>.png` and `validate-profiles` wired
+  through the real handler and CLI), `node --check` on `static/*.js`, the
   frontend option and profile tests (with Node 22 built-in coverage enforcing
   100% lines and branches on `static/profiles.js`, and failing when
   `static/profiles.js` is absent from the coverage report), `bash -n` on

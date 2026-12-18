@@ -14,12 +14,15 @@ from http import HTTPStatus
 from pathlib import Path
 from unittest import mock
 
+from meshtastic_builder import profiles as profiles_module
 from meshtastic_builder.__main__ import main as cli_main
 from meshtastic_builder.app import MeshtasticBuilderHandler
 from meshtastic_builder.config import load_config
+from meshtastic_builder.jsonc import MAX_INT_DIGITS
 from meshtastic_builder.profiles import (
     MAX_ICON_BYTES,
     ProfileIssue,
+    _validate_code_option_value,
     always_written_keys,
     is_valid_profile_id,
     load_profile_icon,
@@ -470,6 +473,87 @@ class ProfileValidationTests(unittest.TestCase):
             self.assertIn("broken.png: missing icon file", printed)
             self.assertIn("broken.json: USERPREFS_TZ_STRING:", printed)
 
+    def test_x1_cli_reports_broken_files_without_traceback(self):
+        with tempfile.TemporaryDirectory() as tmp_name:
+            root = make_sandbox(Path(tmp_name))
+            png = (ROOT / "profiles" / "spain-sfn.png").read_bytes()
+            (root / "profiles" / "deep.json").write_text("[" * 100000 + "]" * 100000, encoding="utf-8")
+            (root / "profiles" / "deep.png").write_bytes(png)
+            long_value = valid_profile_dict("Long Value")
+            long_value["config"]["USERPREFS_LORACONFIG_USE_PRESET"] = "false"
+            long_value["config"]["USERPREFS_LORACONFIG_SPREAD_FACTOR"] = "9" * 4301
+            write_profile(root, "long-value", long_value, png)
+            (root / "profiles" / "big-number.json").write_text(
+                '{"name": "Huge", "tags": ["x"], "config": {}, "extra": ' + "9" * 5000 + "}",
+                encoding="utf-8",
+            )
+            (root / "profiles" / "big-number.png").write_bytes(png)
+            write_profile(root, "unreadable-json", valid_profile_dict("Unreadable JSON"), png)
+            (root / "profiles" / "unreadable-png.json").write_text(
+                json.dumps(valid_profile_dict("Unreadable PNG")), encoding="utf-8"
+            )
+            (root / "profiles" / "unreadable-png.png").write_bytes(png)
+            target_json = root / "profiles" / "unreadable-json.json"
+            target_png = root / "profiles" / "unreadable-png.png"
+            real_read_text = Path.read_text
+            real_read_bytes = Path.read_bytes
+
+            def fake_read_text(self, *args, **kwargs):
+                if self == target_json:
+                    raise OSError(13, "Permission denied", str(target_json))
+                return real_read_text(self, *args, **kwargs)
+
+            def fake_read_bytes(self, *args, **kwargs):
+                if self == target_png:
+                    raise OSError(13, "Permission denied", str(target_png))
+                return real_read_bytes(self, *args, **kwargs)
+
+            cfg = replace(load_config(), root_dir=root)
+            out = io.StringIO()
+            err = io.StringIO()
+            with (
+                mock.patch.object(Path, "read_text", fake_read_text),
+                mock.patch.object(Path, "read_bytes", fake_read_bytes),
+                mock.patch("meshtastic_builder.__main__.load_config", return_value=cfg),
+                mock.patch.object(sys, "argv", ["mesh-firmware-builder", "validate-profiles"]),
+                contextlib.redirect_stdout(out),
+                contextlib.redirect_stderr(err),
+            ):
+                with self.assertRaises(SystemExit) as ctx:
+                    cli_main()
+            self.assertEqual(ctx.exception.code, 1)
+            printed = out.getvalue()
+            self.assertIn("deep.json: invalid JSON", printed)
+            self.assertIn("long-value.json: USERPREFS_LORACONFIG_SPREAD_FACTOR: invalid value", printed)
+            self.assertIn("big-number.json: invalid JSON", printed)
+            self.assertIn("unreadable-json.json: unreadable file", printed)
+            self.assertIn("unreadable-png.png: unreadable file", printed)
+            self.assertNotIn("Traceback", err.getvalue())
+            self.assertNotIn("Traceback", printed)
+            self.assertNotIn(str(root), printed)
+            self.assertNotIn("Permission denied", printed)
+            self.assertNotIn("9" * 20, printed)
+
+    def test_x1_code_option_digit_cap_uses_max_int_digits(self):
+        self.assertIs(profiles_module.MAX_INT_DIGITS, MAX_INT_DIGITS)
+        int_spec = {"min": 5, "max": 12}
+        float_spec = {"type": "float", "min": 0, "max": 1000}
+        self.assertEqual(_validate_code_option_value("9" * (MAX_INT_DIGITS + 1), int_spec), "invalid value")
+        self.assertEqual(_validate_code_option_value("9" * 4301, int_spec), "invalid value")
+        self.assertEqual(
+            _validate_code_option_value("-" + "9" * (MAX_INT_DIGITS + 1), int_spec), "invalid value"
+        )
+        self.assertEqual(
+            _validate_code_option_value("9" * MAX_INT_DIGITS, int_spec), "must be between 5 and 12"
+        )
+        self.assertEqual(
+            _validate_code_option_value("9" * (MAX_INT_DIGITS + 1) + ".5", float_spec), "invalid value"
+        )
+        self.assertEqual(_validate_code_option_value("9" * 4301 + ".25", float_spec), "invalid value")
+        self.assertEqual(
+            _validate_code_option_value("12." + "3" * (MAX_INT_DIGITS + 1), float_spec), None
+        )
+
 
 class ProfileServerAndRuntimeTests(unittest.TestCase):
     def test_runtime_skips_broken_profile_logs_without_values_and_sorts_case_insensitively(self):
@@ -492,7 +576,7 @@ class ProfileServerAndRuntimeTests(unittest.TestCase):
             self.assertEqual([item["id"] for item in payload["profiles"]], ["alpha-mesh", "zeta-mesh"])
             self.assertEqual(payload["profiles"][0]["icon"], "/profiles/alpha-mesh.png")
             # Explicit templates_dir argument to load_profiles:
-            with self.assertLogs("meshtastic_builder.profiles", level="WARNING"):
+            with self.assertNoLogs("meshtastic_builder.profiles", level="WARNING"):
                 explicit = load_profiles(root, templates_dir=ROOT / "tests" / "fixtures" / "frontend")
             self.assertEqual([item["id"] for item in explicit], ["alpha-mesh", "zeta-mesh"])
 
@@ -550,6 +634,155 @@ class ProfileServerAndRuntimeTests(unittest.TestCase):
                     resp = FakeHttpHandler(ROOT).request("GET", bad_path)
                     self.assertEqual(resp.status, HTTPStatus.NOT_FOUND)
                     self.assertIsNone(load_profile_icon(ROOT, bad_path.removeprefix("/profiles/")))
+
+    def test_x1_broken_profile_files_never_break_the_api(self):
+        with tempfile.TemporaryDirectory() as tmp_name:
+            root = make_sandbox(Path(tmp_name))
+            png = (ROOT / "profiles" / "spain-sfn.png").read_bytes()
+            shutil.copyfile(ROOT / "profiles" / "spain-sfn.json", root / "profiles" / "spain-sfn.json")
+            shutil.copyfile(ROOT / "profiles" / "spain-sfn.png", root / "profiles" / "spain-sfn.png")
+            (root / "profiles" / "deep.json").write_text("[" * 100000 + "]" * 100000, encoding="utf-8")
+            (root / "profiles" / "deep.png").write_bytes(png)
+            (root / "profiles" / "big-number.json").write_text(
+                '{"name": "Huge", "tags": ["huge"], "config": {}, "extra": ' + "9" * 5000 + "}",
+                encoding="utf-8",
+            )
+            (root / "profiles" / "big-number.png").write_bytes(png)
+            long_value = valid_profile_dict("Long Value")
+            long_value["config"]["USERPREFS_LORACONFIG_USE_PRESET"] = "false"
+            long_value["config"]["USERPREFS_LORACONFIG_SPREAD_FACTOR"] = "9" * 4301
+            write_profile(root, "long-value", long_value, png)
+            write_profile(root, "unreadable-json", valid_profile_dict("Unreadable JSON"), png)
+            (root / "profiles" / "unreadable-png.json").write_text(
+                json.dumps(valid_profile_dict("Unreadable PNG")), encoding="utf-8"
+            )
+            (root / "profiles" / "unreadable-png.png").write_bytes(png)
+            target_json = root / "profiles" / "unreadable-json.json"
+            target_png = root / "profiles" / "unreadable-png.png"
+            real_read_text = Path.read_text
+            real_read_bytes = Path.read_bytes
+
+            def fake_read_text(self, *args, **kwargs):
+                if self == target_json:
+                    raise OSError(13, "Permission denied", str(target_json))
+                return real_read_text(self, *args, **kwargs)
+
+            def fake_read_bytes(self, *args, **kwargs):
+                if self == target_png:
+                    raise OSError(13, "Permission denied", str(target_png))
+                return real_read_bytes(self, *args, **kwargs)
+
+            with (
+                mock.patch.object(Path, "read_text", fake_read_text),
+                mock.patch.object(Path, "read_bytes", fake_read_bytes),
+            ):
+                with self.assertLogs("meshtastic_builder.profiles", level="WARNING") as captured:
+                    first = FakeHttpHandler(root).request("GET", "/api/profiles")
+                self.assertEqual(first.status, HTTPStatus.OK)
+                first_body = first.wfile.getvalue().decode("utf-8")
+                self.assertEqual([item["id"] for item in json.loads(first_body)["profiles"]], ["spain-sfn"])
+                for leak in (
+                    "Permission denied",
+                    str(root),
+                    str(tmp_name),
+                    "4300",
+                    "Exceeds the limit",
+                    "maximum recursion depth",
+                    "Traceback",
+                    "9" * 20,
+                ):
+                    self.assertNotIn(leak, first_body)
+
+                with self.assertNoLogs("meshtastic_builder.profiles", level="WARNING"):
+                    second = FakeHttpHandler(root).request("GET", "/api/profiles")
+                self.assertEqual(second.status, HTTPStatus.OK)
+                self.assertEqual(second.wfile.getvalue(), first.wfile.getvalue())
+
+                skipped_icon = FakeHttpHandler(root).request("GET", "/profiles/deep.png")
+                self.assertEqual(skipped_icon.status, HTTPStatus.NOT_FOUND)
+
+            self.assertEqual(len(captured.output), 5, captured.output)
+            logs = "\n".join(captured.output)
+            for name in (
+                "deep.json",
+                "big-number.json",
+                "long-value.json",
+                "unreadable-json.json",
+                "unreadable-png.png",
+            ):
+                self.assertEqual(logs.count(name), 1, name)
+            self.assertIn("USERPREFS_LORACONFIG_SPREAD_FACTOR: invalid value", logs)
+            for leak in ("Permission denied", str(root), "9" * 20, "Traceback"):
+                self.assertNotIn(leak, logs)
+
+        # An unexpected validation exception is reported as "invalid value" without its text or path.
+        with tempfile.TemporaryDirectory() as tmp_name:
+            root = make_sandbox(Path(tmp_name))
+            shutil.copyfile(ROOT / "profiles" / "spain-sfn.json", root / "profiles" / "spain-sfn.json")
+            shutil.copyfile(ROOT / "profiles" / "spain-sfn.png", root / "profiles" / "spain-sfn.png")
+            with mock.patch.object(
+                profiles_module, "validate_userpref_value", side_effect=RuntimeError("SECRET /secret/path")
+            ):
+                with self.assertLogs("meshtastic_builder.profiles", level="WARNING") as captured:
+                    profiles = load_profiles(root)
+            self.assertEqual(profiles, [])
+            logs = "\n".join(captured.output)
+            self.assertIn("spain-sfn.json: invalid value", logs)
+            self.assertNotIn("SECRET", logs)
+            self.assertNotIn("/secret/path", logs)
+
+    def test_x4_2_profiles_routes_and_subcommand_are_wired(self):
+        with tempfile.TemporaryDirectory() as tmp_name:
+            root = make_sandbox(Path(tmp_name))
+            png = (ROOT / "profiles" / "spain-sfn.png").read_bytes()
+            shutil.copyfile(ROOT / "profiles" / "spain-sfn.json", root / "profiles" / "spain-sfn.json")
+            shutil.copyfile(ROOT / "profiles" / "spain-sfn.png", root / "profiles" / "spain-sfn.png")
+            (root / "profiles" / "broken.json").write_text(
+                '{"name": "Huge", "tags": ["x"], "config": {}, "extra": ' + "9" * 5000 + "}",
+                encoding="utf-8",
+            )
+            (root / "profiles" / "broken.png").write_bytes(png)
+            with mock.patch(
+                "meshtastic_builder.app.serve_profiles_api",
+                wraps=profiles_module.serve_profiles_api,
+            ) as api_mock:
+                handler = FakeHttpHandler(root).request("GET", "/api/profiles")
+                api_mock.assert_called_once_with(handler, send_body=True)
+            self.assertEqual(handler.status, HTTPStatus.OK)
+            payload = json.loads(handler.wfile.getvalue().decode("utf-8"))
+            self.assertEqual([item["id"] for item in payload["profiles"]], ["spain-sfn"])
+            with mock.patch(
+                "meshtastic_builder.app.serve_profile_icon",
+                wraps=profiles_module.serve_profile_icon,
+            ) as icon_mock:
+                icon_handler = FakeHttpHandler(root).request("GET", "/profiles/spain-sfn.png")
+                icon_mock.assert_called_once_with(icon_handler, "spain-sfn.png", send_body=True)
+            self.assertEqual(icon_handler.status, HTTPStatus.OK)
+            self.assertEqual(icon_handler.headers_sent["Content-Type"], "image/png")
+            cfg = replace(load_config(), root_dir=root)
+            with (
+                mock.patch("meshtastic_builder.__main__.cli_validate_profiles") as cli_mock,
+                mock.patch("meshtastic_builder.__main__.load_config", return_value=cfg),
+                mock.patch.object(sys, "argv", ["mesh-firmware-builder", "validate-profiles"]),
+            ):
+                cli_main()
+                cli_mock.assert_called_once_with(cfg.root_dir, None)
+
+    def test_x4_3_icon_of_skipped_profile_is_404(self):
+        with tempfile.TemporaryDirectory() as tmp_name:
+            root = make_sandbox(Path(tmp_name), include_templates=False)
+            png = (ROOT / "profiles" / "spain-sfn.png").read_bytes()
+            write_profile(root, "skipped-json", "{not json", png)
+            bad_value = valid_profile_dict("Bad Value")
+            bad_value["config"]["USERPREFS_LORACONFIG_SPREAD_FACTOR"] = "99"
+            write_profile(root, "skipped-value", bad_value, png)
+            with self.assertLogs("meshtastic_builder.profiles", level="WARNING"):
+                skipped_json = FakeHttpHandler(root).request("GET", "/profiles/skipped-json.png")
+                skipped_value = FakeHttpHandler(root).request("GET", "/profiles/skipped-value.png")
+            self.assertEqual(skipped_json.status, HTTPStatus.NOT_FOUND)
+            self.assertEqual(skipped_value.status, HTTPStatus.NOT_FOUND)
+            self.assertIsNone(load_profile_icon(root, "skipped-json.png"))
+            self.assertIsNone(load_profile_icon(root, "skipped-value.png"))
 
 
 if __name__ == "__main__":
