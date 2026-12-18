@@ -419,4 +419,7 @@ def load_profile_icon(root_dir: Path, icon_name: str) -> bytes | None:
         return None
     if not any(profile["id"] == profile_id for profile in load_profiles(root_dir)):
         return None
-    return (root_dir / "profiles" / f"{profile_id}.png").read_bytes()
+    try:
+        return (root_dir / "profiles" / f"{profile_id}.png").read_bytes()
+    except OSError:
+        return None

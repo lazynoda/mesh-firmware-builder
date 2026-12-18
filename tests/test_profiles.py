@@ -768,6 +768,33 @@ class ProfileServerAndRuntimeTests(unittest.TestCase):
                 cli_main()
                 cli_mock.assert_called_once_with(cfg.root_dir, None)
 
+    def test_p1_icon_vanishing_after_scan_is_404(self):
+        with tempfile.TemporaryDirectory() as tmp_name:
+            root = make_sandbox(Path(tmp_name))
+            payload = json.loads((ROOT / "profiles" / "spain-sfn.json").read_text(encoding="utf-8"))
+            write_profile(root, "spain-sfn", payload, (ROOT / "profiles" / "spain-sfn.png").read_bytes())
+            target = root / "profiles" / "spain-sfn.png"
+            real_read_bytes = Path.read_bytes
+            target_reads = 0
+
+            def fake_read_bytes(self, *args, **kwargs):
+                nonlocal target_reads
+                if self == target:
+                    target_reads += 1
+                    if target_reads % 2 == 0:
+                        raise OSError(2, "No such file or directory", str(target))
+                return real_read_bytes(self, *args, **kwargs)
+
+            with mock.patch.object(Path, "read_bytes", fake_read_bytes):
+                handler = FakeHttpHandler(root).request("GET", "/profiles/spain-sfn.png")
+                self.assertEqual(handler.status, HTTPStatus.NOT_FOUND)
+                body = handler.wfile.getvalue().decode("utf-8", errors="replace")
+                self.assertNotIn("No such file", body)
+                self.assertNotIn(str(target), body)
+                self.assertNotIn(str(root), body)
+                self.assertNotIn("Error interno", body)
+                self.assertIsNone(load_profile_icon(root, "spain-sfn.png"))
+
     def test_x4_3_icon_of_skipped_profile_is_404(self):
         with tempfile.TemporaryDirectory() as tmp_name:
             root = make_sandbox(Path(tmp_name), include_templates=False)

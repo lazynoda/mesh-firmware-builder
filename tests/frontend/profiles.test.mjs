@@ -643,6 +643,45 @@ describe("mesh profiles", () => {
     assert.equal(result.zipRaw, result.storedRaw);
   });
 
+  test("P3: different mismatch and preview errors are both shown", async () => {
+    const page = await openBuilder();
+    page.window.__originalImportMismatches = page.global("importMismatches");
+    page.global(
+      "importMismatches = (...args) => { if (appliedProfile) throw new Error('mismatch failed'); return window.__originalImportMismatches(...args); };",
+    );
+    page.window.__originalUpdatePrefsPreview = page.global("updatePrefsPreview");
+    page.global(
+      "updatePrefsPreview = () => { if (appliedProfile) throw new Error('preview failed'); return window.__originalUpdatePrefsPreview(); };",
+    );
+    clickProfile(page, "spain-sfn");
+    const notice = page.$("importNotice");
+    assert.ok(notice.textContent.startsWith("Perfil aplicado: España SFN."));
+    const mismatchAt = notice.textContent.indexOf("mismatch failed");
+    const previewAt = notice.textContent.indexOf("preview failed");
+    assert.ok(mismatchAt >= 0);
+    assert.ok(previewAt > mismatchAt);
+    assert.equal(notice.classList.contains("status-warn"), true);
+    assert.deepEqual(page.errors, []);
+  });
+
+  test("P3: the same error from both checks is shown once", async () => {
+    const page = await openBuilder({ profilesDir: COMBINED_PROFILES_DIR });
+    page.set("shortName", "ABCDE");
+    clickProfile(page, "spain-sfn");
+    const notice = page.$("importNotice");
+    assert.equal(notice.textContent.split("El nombre corto no puede superar 4 bytes.").length - 1, 1);
+  });
+
+  test("P5: a search of only symbols shows no rows and the no-match line", async () => {
+    const page = await openBuilder({ profilesDir: COMBINED_PROFILES_DIR, lang: "es" });
+    openProfilePopup(page);
+    assert.deepEqual(searchProfiles(page, "!!!"), []);
+    assert.equal(page.$("profileNoMatch").hidden, false);
+    assert.equal(searchProfiles(page, "   ").length, 3);
+    assert.equal(page.$("profileNoMatch").hidden, true);
+    assert.deepEqual(searchProfiles(page, "espana"), ["spain-sfn"]);
+  });
+
   test("every block reset gives the preview of a fresh page load, keeping node names (meshtastic 2.8.3 and 2.7.26)", async () => {
     for (const tag of ["v2.8.3.65961e2", "v2.7.26.54e0d8d"]) {
       const options = { firmware: "meshtastic", tag, device: "heltec-v4" };

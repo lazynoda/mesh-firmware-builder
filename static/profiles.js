@@ -49,10 +49,15 @@ function profileMatches(row, query) {
 }
 
 function filterProfileList() {
-  const query = profileNormalize($("profileSearch").value);
+  const rawQuery = $("profileSearch").value.trim();
+  const query = profileNormalize(rawQuery);
   let visible = 0;
   for (const row of $("profileList").querySelectorAll(".profile-row")) {
-    row.hidden = query !== "" && !profileMatches(row, query);
+    if (rawQuery !== "" && query === "") {
+      row.hidden = true;
+    } else {
+      row.hidden = query !== "" && !profileMatches(row, query);
+    }
     if (!row.hidden) visible += 1;
   }
   $("profileNoMatch").hidden = visible > 0;
@@ -103,20 +108,21 @@ function applyProfile(profile) {
 
   const lines = [t("profile.applied", { name: profile.name })];
   if (ignored.length) lines.push(t("import.ignored", { keys: ignored.join(", ") }));
-  let error = null;
+  const errors = [];
   try {
     const mismatched = importMismatches(parsed);
     if (mismatched.length) lines.push(t("import.mismatch", { keys: mismatched.join(", ") }));
   } catch (caught) {
-    error = caught;
+    errors.push(caught.message);
   }
   try {
     updatePrefsPreview();
   } catch (caught) {
-    error = caught;
+    errors.push(caught.message);
   }
-  if (error) {
-    lines.push(error.message);
+  const messages = [...new Set(errors)];
+  for (const message of messages) lines.push(message);
+  if (messages.length) {
     setFormNotice(lines.join(" "), true);
   } else {
     setFormNotice(lines.join(" "), lines.length > 1);
