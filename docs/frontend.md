@@ -191,8 +191,9 @@ when `/api/profiles` returns no profiles.
   substring match); no match shows a short message. Rows are in the order
   `/api/profiles` returns them.
 - Each row is a real `<button type="button">` (keyboard focusable, Enter/Space
-  activates it) with the PNG icon shown at its natural size, capped at 96x64
-  (`alt=""`), the profile name, and a small second line with the translated
+  activates it) with the PNG icon (file at most 96x64) shown 32 px tall,
+  width from its aspect ratio, at most 48 px wide (`alt=""`), the profile
+  name, and a small second line with the translated
   titles of the blocks it rewrites, mapped via `previewGroups` in
   `static/app.js`. Profile names and tags are never translated. "Cancelar" /
   "Cancel", `Escape` or closing the dialog changes nothing: the preview stays

@@ -62,8 +62,8 @@ All three top-level fields are required and unknown fields are refused:
 - Format: real PNG verified via PNG signature and `IHDR` chunk using the Python
   standard library only (no SVG, JPEG, WebP or other formats).
 - Dimensions: at most **96x64** pixels (`width x height`): width 1–96 and
-  height 1–64, any size inside that box. In the popup each icon is shown at its
-  natural size, capped at 96x64, and `alt=""`.
+  height 1–64, any size inside that box. In the popup each icon is shown 32 px
+  tall, its width from its aspect ratio and at most 48 px wide, with `alt=""`.
 - Size: at most **16 KB** (`16384` bytes).
 
 ## Validating Locally
@@ -94,8 +94,9 @@ returns no profiles, the button is hidden.
    a search box focused on open. Search filters by the normalised name or any
    normalised tag (`comboNormalize`, substring match); no match shows a short
    message. Rows appear in the order `/api/profiles` returns them. Each row is
-   a real `<button type="button">` with the PNG icon (`alt=""`, natural size,
-   at most 96x64) and the profile name, plus a small second line with the
+   a real `<button type="button">` with the PNG icon (`alt=""`, file at most
+   96x64, shown 32 px tall, width from its aspect ratio, at most 48 px wide)
+   and the profile name, plus a small second line with the
    translated titles of the blocks it rewrites, mapped through `previewGroups`
    in `static/app.js`. Profile names and tags are never translated. "Cancelar" /
    "Cancel", `Escape` or closing the dialog changes nothing: the preview stays
