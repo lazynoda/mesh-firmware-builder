@@ -14,8 +14,9 @@ development loop.
 | `static/builds.html` | Template of the `/builds` page (build list); the server fills in the rows. |
 | `static/styles.css` | Design tokens, shell, panels, buttons, form controls. |
 | `static/i18n.js` | Spanish/English dictionary, `t()`, language toggle. |
-| `static/widgets.js` | Shared widgets: the combobox (`skinSelects`, `bindCombos`), the (?) help popovers (`wireHelpTips`) and `escapeHtml`. Loaded before `app.js` and `builds.js`. |
-| `static/app.js` | Form logic, `userPrefs.jsonc` generation, submit and polling. |
+| `static/widgets.js` | Shared widgets: the combobox (`skinSelects`, `bindCombos`), the (?) help popovers (`wireHelpTips`) and `escapeHtml`. Loaded before `profiles.js`, `app.js` and `builds.js`. |
+| `static/profiles.js` | Regional mesh profile picker, confirmation dialog and `/?profile=<id>` handling. Loaded after `widgets.js` and before `app.js`. |
+| `static/app.js` | Form logic, per-block resets, `userPrefs.jsonc` generation, submit and polling. |
 | `static/builds.js` | The `/builds` page: filters and table. |
 | `static/prefs-import.js` | "Import userPrefs" dialog: parses a `userPrefs.jsonc` back into the form. |
 | `static/favicon.svg` | Shared [meshtastic.es](https://meshtastic.es) mark. |
@@ -176,11 +177,44 @@ is sent to the server: `static/prefs-import.js` parses the JSONC in the browser.
 - Keys no dedicated control owns go to "Other config values", except values equal
   to the template default, which come back by themselves.
 
+## Mesh Profile Picker
+
+The first panel of the form ("Perfil de malla" / "Mesh profile", handled by
+`static/profiles.js`) offers regional mesh presets loaded from
+`GET /api/profiles`; see [Mesh Profiles](profiles.md).
+
+- Built with `comboHtml` from `static/widgets.js`, so it has the same keyboard
+  and filtering behaviour as the device picker. Search matches the normalised
+  profile name or any normalised tag (`comboNormalize`). Each profile option
+  renders its PNG icon at `32px` height (`width: auto`, `alt=""`) next to its
+  name. Profile names and tags are never translated.
+- The first option is `"Ninguno"` / `"None"` (translated UI text, no icon),
+  preselected on every page load.
+- Picking a profile (or `"Ninguno"` when a profile is active) opens
+  `#profileDialog`, listing the translated titles of the blocks it will rewrite:
+  the union of the blocks touched by the new profile and the previously applied
+  profile, mapped via `previewGroups` in `static/app.js`. Confirming resets
+  those blocks (`resetFormBlocks` in `static/app.js`; the page load runs the
+  same `BLOCK_RESETS`, so each default lives in one place: inputs and checkboxes
+  in `index.html`, restored from `defaultValue`/`defaultChecked`; enum selects in
+  `STATIC_SELECTS`; manual LoRa and OK-to-MQTT in `data/build_options.json`; the
+  channel list in `defaultChannel()`. A primary channel name that still follows
+  the modem preset goes back with the LoRa block) and writes the profile's
+  keys through the shared `applyPrefEntries` / `importMismatches` helpers in
+  `static/prefs-import.js`, leaving every other section (including node names,
+  firmware, version and board) untouched. Cancelling or pressing `Escape`
+  restores the picker selection and leaves the preview byte-identical.
+- `/?profile=<id>` preselects `<id>` and opens `#profileDialog` once the initial
+  catalogs finish loading, or shows the unknown-profile notice when `<id>` does
+  not exist.
+
 ## Form Groups
 
 The form is split into the settings most users touch and everything else:
 
-1. Firmware and device. Under the device picker, level with the repository
+1. Mesh profile: searchable regional mesh preset picker ("Ninguno" / "None" by
+   default).
+2. Firmware and device. Under the device picker, level with the repository
    link under the firmware, the "Meshtastic UI" checkbox with a (?) help
    button; it shows only for boards with `mui` and is unticked whenever it is
    hidden. Under it, the same way, the "JenCore + RNode (hybrid)" checkbox for
@@ -188,16 +222,16 @@ The form is split into the settings most users touch and everything else:
    two unticks the other. The (?) box opens on hover, keyboard focus or tap
    (`wireHelpTips()`), closes on an outside click or Escape, and slides back
    inside the screen near an edge.
-2. Node: long/short name and timezone.
-3. LoRa radio: region, modem preset, TX power, manual LoRa parameters.
-4. Device: role, rebroadcast mode, node info and device telemetry intervals.
-5. Channels.
-6. `<details class="collapsible">`: Bluetooth and WiFi.
-7. `<details class="collapsible">`: MQTT.
-8. `<details class="collapsible">`: Position and GPS.
-9. `<details class="collapsible">`: Security.
-10. `<details class="collapsible">`: Other config values.
-11. Review and submit.
+3. Node: long/short name and timezone.
+4. LoRa radio: region, modem preset, TX power, manual LoRa parameters.
+5. Device: role, rebroadcast mode, node info and device telemetry intervals.
+6. Channels.
+7. `<details class="collapsible">`: Bluetooth and WiFi.
+8. `<details class="collapsible">`: MQTT.
+9. `<details class="collapsible">`: Position and GPS.
+10. `<details class="collapsible">`: Security.
+11. `<details class="collapsible">`: Other config values.
+12. Review and submit.
 
 A channel row is a grid of two cells, the drag handle and a `.channel-fields`
 grid holding the inputs. Nesting them keeps the handle out of the field columns;

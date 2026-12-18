@@ -107,6 +107,71 @@ class CompilerFlagTests(unittest.TestCase):
                 self.assertEqual(got["USERPREFS_LORACONFIG_OVERRIDE_FREQUENCY"], "869.525")
                 self.assertEqual(got["USERPREFS_CONFIG_LORA_REGION"], "meshtastic_Config_LoRaConfig_RegionCode_EU_868")
 
+    def test_espana_sfn_profile_values_reach_compiler_on_2_8_3(self):
+        profile = json.loads((ROOT / "profiles" / "espana-sfn.json").read_text(encoding="utf-8"))
+        template = (ROOT / "tests" / "fixtures" / "frontend" / "meshtastic-v2.8.3.65961e2.userPrefs.jsonc").read_text(
+            encoding="utf-8"
+        )
+        cfg = dict(profile["config"])
+        code_options = {
+            "customLora": {
+                "bandwidthKhz": int(cfg["USERPREFS_LORACONFIG_BANDWIDTH"]),
+                "spreadFactor": int(cfg["USERPREFS_LORACONFIG_SPREAD_FACTOR"]),
+                "codingRate": int(cfg["USERPREFS_LORACONFIG_CODING_RATE"]),
+                "channelNum": 4,
+                "overrideFrequencyMhz": float(cfg["USERPREFS_LORACONFIG_OVERRIDE_FREQUENCY"]),
+            },
+        }
+        submitted_prefs = {
+            **cfg,
+            "USERPREFS_MQTT_ADDRESS": f"'{cfg['USERPREFS_MQTT_ADDRESS']}'",
+            "USERPREFS_LORACONFIG_CHANNEL_NUM": "4",
+            "USERPREFS_CONFIG_OWNER_LONG_NAME": "Nodo Espana",
+            "USERPREFS_CONFIG_OWNER_SHORT_NAME": "ESP",
+            "USERPREFS_TZ_STRING": "CET-1CEST,M3.5.0,M10.5.0/3",
+        }
+        _canonical, macros = validate_code_options(ROOT, code_options, "v2.8.3")
+        text, merged = validate_and_merge_userprefs(
+            json.dumps(submitted_prefs),
+            template,
+            65536,
+            extra_keys=macros,
+            max_channels=max_channels(load_build_options(ROOT), "v2.8.3"),
+        )
+        staged = json.loads(prefs_for_compiler(text))
+        argv = compiler_argv("meshtastic-v2.8.3", staged)
+        got = defines(argv)
+        self.assertEqual(set(got), set(merged))
+        self.assertEqual(got["USERPREFS_CONFIG_LORA_REGION"], "meshtastic_Config_LoRaConfig_RegionCode_EU_868")
+        self.assertEqual(got["USERPREFS_LORACONFIG_USE_PRESET"], "false")
+        self.assertEqual(got["USERPREFS_LORACONFIG_BANDWIDTH"], "62")
+        self.assertEqual(got["USERPREFS_LORACONFIG_SPREAD_FACTOR"], "7")
+        self.assertEqual(got["USERPREFS_LORACONFIG_CODING_RATE"], "5")
+        self.assertEqual(got["USERPREFS_LORACONFIG_OVERRIDE_FREQUENCY"], "869.618")
+        self.assertEqual(got["USERPREFS_CONFIG_LORA_CONFIG_OK_TO_MQTT"], "true")
+        self.assertEqual(got["USERPREFS_CONFIG_LORA_IGNORE_MQTT"], "false")
+        self.assertEqual(got["USERPREFS_CHANNELS_TO_WRITE"], "1")
+        self.assertEqual(got["USERPREFS_CHANNEL_0_NAME"], '"SFNarrow"')
+        self.assertEqual(got["USERPREFS_CHANNEL_0_PSK"], "{ 0x01 }")
+        self.assertEqual(got["USERPREFS_CHANNEL_0_PRECISION"], "0")
+        self.assertEqual(got["USERPREFS_CHANNEL_0_UPLINK_ENABLED"], "true")
+        self.assertEqual(got["USERPREFS_CHANNEL_0_DOWNLINK_ENABLED"], "true")
+        self.assertEqual(got["USERPREFS_MQTT_ENABLED"], "1")
+        self.assertEqual(got["USERPREFS_MQTT_ADDRESS"], '"mqtt.meshtastic.es"')
+        self.assertEqual(got["USERPREFS_MQTT_USERNAME"], '"meshdev"')
+        self.assertEqual(got["USERPREFS_MQTT_PASSWORD"], '"large4cats"')
+        self.assertEqual(got["USERPREFS_MQTT_ENCRYPTION_ENABLED"], "true")
+        self.assertEqual(got["USERPREFS_MQTT_TLS_ENABLED"], "false")
+        self.assertEqual(got["USERPREFS_MQTT_ROOT_TOPIC"], '"msh/EU_868"')
+        radio = radio_after_factory_reset(factory_lora("meshtastic-v2.8.3", argv, []))
+        self.assertEqual(radio["use_preset"], "false")
+        self.assertEqual(radio["bandwidth"], "62")
+        self.assertEqual(radio["spread_factor"], "7")
+        self.assertEqual(radio["coding_rate"], "5")
+        self.assertEqual(radio["override_frequency"], "869.618")
+        self.assertEqual(radio["config_ok_to_mqtt"], "true")
+        self.assertEqual(radio["region"], "meshtastic_Config_LoRaConfig_RegionCode_EU_868")
+
 
 @unittest.skipUnless(TOOLS, "needs git, dash and a C++ compiler")
 class FactoryResetLoraTests(unittest.TestCase):

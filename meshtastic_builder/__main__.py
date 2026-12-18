@@ -17,6 +17,7 @@ from .firmwares import list_firmwares
 from .cleanup import expire_old_artifacts
 from .db import initialize_database, upsert_warm_mark
 from .config import load_config
+from .profiles import add_validate_profiles_subparser, cli_validate_profiles
 from .worker import run_worker
 
 
@@ -52,6 +53,7 @@ def _dispatch() -> None:
     set_unsupported.add_argument("--firmware", default="meshtastic", help=firmware_help)
     validate_devices = sub.add_parser("validate-devices")
     validate_devices.add_argument("repo_path")
+    add_validate_profiles_subparser(sub)
     sync_devices = sub.add_parser(
         "sync-devices",
         help="Update data/devices.json from a firmware checkout (the Web Flasher's board set).",
@@ -113,6 +115,8 @@ def _dispatch() -> None:
             invalid = invalid or not bool(item["valid"])
         if invalid:
             raise SystemExit(1)
+    elif args.command == "validate-profiles":
+        cli_validate_profiles(config.root_dir, args.templates)
     elif args.command == "sync-devices":
         run_sync(config.root_dir, Path(args.repo_path), write=args.write)
     elif args.command == "build-log":

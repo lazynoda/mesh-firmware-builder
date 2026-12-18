@@ -97,11 +97,14 @@ def run(cases: list[dict]) -> list[dict]:
                 assert row is not None
                 artifact = run_build(config, row)
                 with zipfile.ZipFile(artifact.path) as archive:
-                    shipped = parse_jsonc(archive.read("userPrefs.jsonc").decode("utf-8"))
+                    zip_raw = archive.read("userPrefs.jsonc").decode("utf-8")
+                    shipped = parse_jsonc(zip_raw)
                 results.append(
                     {
                         "stored": json.loads(row["prefs_jsonc"]),
+                        "storedRaw": row["prefs_jsonc"],
                         "zip": shipped,
+                        "zipRaw": zip_raw,
                         "codeOptions": json.loads(row["code_options"]) if row["code_options"] else None,
                     }
                 )

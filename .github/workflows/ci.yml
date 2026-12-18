@@ -30,8 +30,13 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Install coverage (CI only)
+        run: python -m pip install --disable-pip-version-check coverage==7.6.9
+
       - name: Unit tests
-        run: python -B -m unittest discover -s tests -v
+        run: |
+          python -B -m coverage run --branch -m unittest discover -s tests -v
+          python -B -m coverage report --fail-under=100 --show-missing --include="meshtastic_builder/profiles.py"
 
       - name: Frontend scripts parse
         run: for f in static/*.js; do node --check "$f"; done
@@ -51,6 +56,20 @@ jobs:
 
       - name: Data files are valid JSON
         run: for f in data/*.json; do python -m json.tool "$f" > /dev/null; done
+
+  profiles:
+    name: Profiles
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Validate mesh profiles
+        run: python -B -m meshtastic_builder validate-profiles
 
   image:
     name: Build and smoke-test the web image
@@ -77,9 +96,13 @@ jobs:
           python3 -c "import json; h = json.load(open('health.json')); assert h['status'] == 'ok', h; print(h)"
           version=$(python3 -c "import re; print(re.search(r'__version__ = \"([^\"]+)\"', open('meshtastic_builder/__init__.py').read())[1])")
           curl -fsS http://127.0.0.1:8080/ | grep -q "v${version}"
-          for f in app.js widgets.js builds.js i18n.js prefs-import.js build-notes.js styles.css; do
+          for f in app.js widgets.js profiles.js builds.js i18n.js prefs-import.js build-notes.js styles.css; do
             curl -fsS -o /dev/null "http://127.0.0.1:8080/static/$f"
           done
+          curl -fsS http://127.0.0.1:8080/api/profiles > profiles.json
+          icon=$(python3 -c "import json; p = json.load(open('profiles.json'))['profiles']; assert any(i['id'] == 'espana-sfn' for i in p), p; print(p[0]['icon'])")
+          curl -fsS -o icon.png "http://127.0.0.1:8080${icon}"
+          python3 -c "b = open('icon.png', 'rb').read(); assert b[:8] == b'\x89PNG\r\n\x1a\n', b[:16]"
 
       - name: Container log
         if: always()

@@ -1,0 +1,14 @@
+{
+  "name": "ITU 70cm Quiet Test",
+  "tags": ["ITU", "70cm", "quiet"],
+  "config": {
+    "USERPREFS_TZ_STRING": "WET0WEST,M3.5.0/1,M10.5.0",
+    "USERPREFS_CONFIG_LORA_REGION": "meshtastic_Config_LoRaConfig_RegionCode_ITU1_70CM",
+    "USERPREFS_LORACONFIG_TX_POWER": "15",
+    "USERPREFS_CONFIG_DEVICE_NODE_INFO_BROADCAST_SECS": null,
+    "USERPREFS_CHANNEL_0_PSK": null,
+    "USERPREFS_MQTT_ADDRESS": null,
+    "USERPREFS_MQTT_USERNAME": null,
+    "USERPREFS_MQTT_PASSWORD": null
+  }
+}

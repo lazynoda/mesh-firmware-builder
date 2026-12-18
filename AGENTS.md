@@ -42,6 +42,9 @@ Never commit runtime data: `var/`, ZIPs, caches, `__pycache__`, `.env`.
   endpoints never expose the full `userPrefs.jsonc`.
 - `/api/health` is public: aggregate counts only, no failure details.
 - Downloads fail after expiry. The builder input mount stays read-only.
+- Everything under `profiles/` is public (served verbatim by `/api/profiles`):
+  never put private keys or passwords in a profile. Profile `name` and `tags` in
+  the picker are never translated (no i18n keys for them).
 - Builder containers keep CPU, memory, PID and network limits unless there is a
   documented reason to change them.
 

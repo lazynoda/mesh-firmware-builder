@@ -7,6 +7,18 @@ const DICT = {
     "footer.source":
       "<a href=\"https://github.com/lazynoda/mesh-firmware-builder\" target=\"_blank\" rel=\"noreferrer\">Codigo fuente</a> bajo licencia AGPL-3.0.",
 
+    "profile.title": "Perfil de malla",
+    "profile.hint": "Ajustes de una malla regional ya rellenados.",
+    "profile.none": "Ninguno",
+    "profile.placeholder": "Busca un perfil",
+    "profile.confirmTitle": "Aplicar perfil: {name}",
+    "profile.confirmHelp": "Se van a reescribir estos bloques del formulario (el resto no cambia):",
+    "profile.resetTitle": "Quitar perfil de malla",
+    "profile.resetHelp": "Estos bloques volveran a los valores iniciales de la pagina (el resto no cambia):",
+    "profile.cancel": "Cancelar",
+    "profile.confirm": "Aplicar",
+    "profile.notFound": "No existe el perfil {id}.",
+
     "step1.title": "Firmware y dispositivo",
     "step1.device": "Dispositivo",
     "step1.mui": "Meshtastic® UI",
@@ -367,6 +379,18 @@ const DICT = {
       "Meshtastic® is a registered trademark of Meshtastic LLC. Meshtastic software components are released under various licenses, see <a href=\"https://github.com/meshtastic\" target=\"_blank\" rel=\"noreferrer\">GitHub</a> for details. No warranty is provided - use at your own risk. This site is not affiliated with or endorsed by the Meshtastic project, nor by any of the device brands listed. It is a hobby project. Official project: <a href=\"https://meshtastic.org\" target=\"_blank\" rel=\"noreferrer\">meshtastic.org</a>.",
     "footer.source":
       "<a href=\"https://github.com/lazynoda/mesh-firmware-builder\" target=\"_blank\" rel=\"noreferrer\">Source code</a> under the AGPL-3.0 license.",
+
+    "profile.title": "Mesh profile",
+    "profile.hint": "Settings of a regional mesh, filled in for you.",
+    "profile.none": "None",
+    "profile.placeholder": "Search for a profile",
+    "profile.confirmTitle": "Apply profile: {name}",
+    "profile.confirmHelp": "These form sections will be rewritten (everything else stays as is):",
+    "profile.resetTitle": "Clear mesh profile",
+    "profile.resetHelp": "These sections will go back to the page's initial defaults (everything else stays as is):",
+    "profile.cancel": "Cancel",
+    "profile.confirm": "Apply",
+    "profile.notFound": "There is no profile {id}.",
 
     "step1.title": "Firmware and device",
     "step1.device": "Device",

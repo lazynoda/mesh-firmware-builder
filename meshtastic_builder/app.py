@@ -26,6 +26,7 @@ from .firmware import (
     resolve_supported_version,
 )
 from .jsonc import JsoncValidationError
+from .profiles import serve_profile_icon, serve_profiles_api
 from .queue_eta import queue_view
 from .security import validate_public_token
 from .submissions import create_build_submission
@@ -114,6 +115,10 @@ class MeshtasticBuilderHandler(BaseHTTPRequestHandler):
                 if path.removeprefix("/static/") == "builds.html":
                     return self.error_response(HTTPStatus.NOT_FOUND, "Ruta no encontrada.")
                 return self.serve_static(path.removeprefix("/static/"), send_body=send_body)
+            if path.startswith("/profiles/"):
+                return serve_profile_icon(self, path.removeprefix("/profiles/"), send_body=send_body)
+            if path == "/api/profiles":
+                return serve_profiles_api(self, send_body=send_body)
             if path == "/api/devices":
                 if not send_body:
                     return self.head_not_allowed()

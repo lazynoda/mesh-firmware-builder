@@ -2,9 +2,10 @@
 // calls from tests/fixtures/frontend (captured from the public instance), and
 // gives the tests the userPrefs.jsonc preview the page would submit.
 
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import vm from "node:vm";
 import { JSDOM, VirtualConsole } from "jsdom";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -44,11 +45,29 @@ const JSDOM_SELECT_SHIM = `(() => {
   });
 })();`;
 
-const SCRIPTS = [JSDOM_SELECT_SHIM].concat(
-  ["i18n.js", "widgets.js", "app.js", "prefs-import.js", "build-notes.js"].map((name) =>
-    readFileSync(join(ROOT, "static", name), "utf8"),
-  ),
+const SCRIPT_FILES = ["i18n.js", "widgets.js", "profiles.js", "app.js", "prefs-import.js", "build-notes.js"].map(
+  (name) => {
+    const path = join(ROOT, "static", name);
+    return { source: readFileSync(path, "utf8"), filename: pathToFileURL(path).href };
+  },
 );
+
+export function loadProfilesFromDir(dir) {
+  return readdirSync(dir)
+    .filter((name) => name.endsWith(".json"))
+    .map((name) => {
+      const id = name.slice(0, -5);
+      const parsed = JSON.parse(readFileSync(join(dir, name), "utf8"));
+      return {
+        id,
+        name: parsed.name,
+        tags: parsed.tags,
+        config: parsed.config,
+        icon: `/profiles/${id}.png`,
+      };
+    })
+    .sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()) || a.id.localeCompare(b.id));
+}
 
 export const FIRMWARE_CASES = [
   { firmware: "meshtastic", tag: "v2.8.3.65961e2" },
@@ -61,7 +80,7 @@ export function templateFor(firmware, tag) {
   return readFileSync(join(FIXTURES, API.templates[`${firmware}@${tag}`]), "utf8");
 }
 
-function apiResponse(url) {
+function apiResponse(url, profiles) {
   const parsed = new URL(url, "http://builder.test");
   const query = parsed.searchParams;
   const firmware = query.get("firmware") || "";
@@ -78,14 +97,16 @@ function apiResponse(url) {
       return API.devices[key];
     case "/api/prefs-template":
       return readFileSync(join(FIXTURES, API.templates[key]), "utf8");
+    case "/api/profiles":
+      return { profiles };
     default:
       return undefined;
   }
 }
 
-function fakeFetch(window) {
+function fakeFetch(window, profiles) {
   return async (url) => {
-    const body = apiResponse(String(url));
+    const body = apiResponse(String(url), profiles);
     if (body === undefined) throw new Error(`Unexpected request in test: ${url}`);
     const text = typeof body === "string" ? body : JSON.stringify(body);
     return {
@@ -216,11 +237,19 @@ export class Page {
   }
 }
 
-export async function openBuilder({ firmware = "meshtastic", tag = "v2.8.3.65961e2", device = "heltec-v4" } = {}) {
+export async function openBuilder({
+  firmware = "meshtastic",
+  tag = "v2.8.3.65961e2",
+  device = "heltec-v4",
+  url = "http://builder.test/",
+  profilesDir = join(ROOT, "profiles"),
+  lang = "es",
+} = {}) {
+  const profiles = loadProfilesFromDir(profilesDir);
   const html = readFileSync(join(ROOT, "static", "index.html"), "utf8").replace(/<script\b[^>]*><\/script>/g, "");
   const virtualConsole = new VirtualConsole();
   const dom = new JSDOM(html, {
-    url: "http://builder.test/",
+    url,
     runScripts: "dangerously",
     pretendToBeVisual: true,
     virtualConsole,
@@ -228,8 +257,8 @@ export async function openBuilder({ firmware = "meshtastic", tag = "v2.8.3.65961
   const page = new Page(dom);
   virtualConsole.on("jsdomError", (error) => page.errors.push(error));
   const { window } = dom;
-  window.localStorage.setItem("mb-lang", "es");
-  window.fetch = fakeFetch(window);
+  window.localStorage.setItem("mb-lang", lang);
+  window.fetch = fakeFetch(window, profiles);
   window.TextEncoder = TextEncoder;
   window.HTMLDialogElement.prototype.showModal = function showModal() {
     this.open = true;
@@ -238,13 +267,13 @@ export async function openBuilder({ firmware = "meshtastic", tag = "v2.8.3.65961
     this.open = false;
   };
   window.HTMLElement.prototype.scrollIntoView = () => {};
-  for (const source of SCRIPTS) {
-    const script = window.document.createElement("script");
-    script.textContent = source;
-    window.document.body.appendChild(script);
+  const vmContext = dom.getInternalVMContext();
+  vm.runInContext(JSDOM_SELECT_SHIM, vmContext);
+  for (const { source, filename } of SCRIPT_FILES) {
+    vm.runInContext(source, vmContext, { filename });
   }
   try {
-    await waitFor(() => page.ready("meshtastic"), "first render");
+    await waitFor(() => page.ready("meshtastic") && page.global("state.profilesReady"), "first render");
   } catch (error) {
     throw page.errors[0] || new Error(`${error.message}; status: ${page.$("statusText").textContent}`);
   }

@@ -46,6 +46,12 @@
             <button id="openImport" class="btn btn-mini" type="button" data-i18n="import.open"></button>
           </div>
 
+          <section id="profilePanel" class="panel">
+            <h2><span data-i18n="profile.title"></span></h2>
+            <p class="status-line" data-i18n="profile.hint"></p>
+            <div id="profileCombo" class="profile-combo-wrap"></div>
+          </section>
+
           <section class="panel">
             <h2><span data-i18n="step1.title"></span></h2>
             <div class="grid grid-three">
@@ -450,6 +456,18 @@
           </div>
         </dialog>
 
+        <dialog id="profileDialog" class="import-dialog" aria-labelledby="profileDialogTitle">
+          <h2 id="profileDialogTitle"></h2>
+          <p id="profileDialogBody" class="status-line"></p>
+          <p id="profileDialogBlocks" class="status-line profile-dialog-blocks"></p>
+          <div class="import-actions">
+            <span class="import-actions-right">
+              <button id="profileCancel" class="btn" type="button" data-i18n="profile.cancel"></button>
+              <button id="profileConfirm" class="btn btn-primary" type="button" data-i18n="profile.confirm"></button>
+            </span>
+          </div>
+        </dialog>
+
         <section id="result" class="panel" hidden>
           <h2><span id="resultTitle" data-i18n="result.titleView"></span></h2>
           <p id="resultKeep" class="status-line" data-i18n="result.keepView"></p>
@@ -489,6 +507,7 @@
     </div>
     <script src="/static/i18n.js"></script>
     <script src="/static/widgets.js"></script>
+    <script src="/static/profiles.js"></script>
     <script src="/static/app.js"></script>
     <script src="/static/prefs-import.js"></script>
     <script src="/static/build-notes.js"></script>

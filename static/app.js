@@ -86,6 +86,7 @@ const state = {
   lastBuild: null,
   // Queue position and time estimate from the server, refreshed with every poll.
   lastQueue: null,
+  profilesReady: false,
 };
 
 const $ = (id) => document.getElementById(id);
@@ -263,33 +264,54 @@ function optionHtml(options, selectedId, valuePrefix, tag = null) {
     .join("");
 }
 
-function fillSelect(el, options, prefix, fallbackId, tag) {
-  const previous = el.value;
+function fillSelect(el, options, prefix, fallbackId, tag, { preserve = true } = {}) {
+  const previous = preserve ? el.value : "";
   el.innerHTML = optionHtml(options, fallbackId, prefix, tag);
   if (previous && Array.from(el.options).some((option) => option.value === previous)) {
     el.value = previous;
+  } else {
+    el.value = `${prefix}${fallbackId}`;
   }
 }
 
-function populateStaticSelects(tag = null) {
-  fillSelect($("loraRegion"), REGION_OPTIONS, "meshtastic_Config_LoRaConfig_RegionCode_", "EU_868", tag);
-  fillSelect($("deviceRole"), ROLE_OPTIONS, "meshtastic_Config_DeviceConfig_Role_", "CLIENT", tag);
-  fillSelect($("modemPreset"), PRESET_OPTIONS, "meshtastic_Config_LoRaConfig_ModemPreset_", "LONG_FAST", tag);
-  fillSelect(
-    $("rebroadcastMode"),
-    REBROADCAST_OPTIONS,
-    "meshtastic_Config_DeviceConfig_RebroadcastMode_",
-    "CORE_PORTNUMS_ONLY",
-    tag,
-  );
-  fillSelect($("gpsMode"), GPS_MODE_OPTIONS, "meshtastic_Config_PositionConfig_GpsMode_", "ENABLED", tag);
-  fillSelect(
-    $("signaturePolicy"),
-    SIGNATURE_POLICY_OPTIONS,
-    "meshtastic_Config_SecurityConfig_PacketSignaturePolicy_",
-    "PACKET_SIGNATURE_POLICY_BALANCED",
-    tag,
-  );
+// One definition per enum select: its option table, the value prefix and the
+// option a fresh page load selects. populateStaticSelects() and the block resets
+// both fill from here, so each default exists once.
+const STATIC_SELECTS = {
+  loraRegion: { options: REGION_OPTIONS, prefix: "meshtastic_Config_LoRaConfig_RegionCode_", fallback: "EU_868" },
+  deviceRole: { options: ROLE_OPTIONS, prefix: "meshtastic_Config_DeviceConfig_Role_", fallback: "CLIENT" },
+  modemPreset: { options: PRESET_OPTIONS, prefix: "meshtastic_Config_LoRaConfig_ModemPreset_", fallback: "LONG_FAST" },
+  rebroadcastMode: {
+    options: REBROADCAST_OPTIONS,
+    prefix: "meshtastic_Config_DeviceConfig_RebroadcastMode_",
+    fallback: "CORE_PORTNUMS_ONLY",
+  },
+  gpsMode: { options: GPS_MODE_OPTIONS, prefix: "meshtastic_Config_PositionConfig_GpsMode_", fallback: "ENABLED" },
+  signaturePolicy: {
+    options: SIGNATURE_POLICY_OPTIONS,
+    prefix: "meshtastic_Config_SecurityConfig_PacketSignaturePolicy_",
+    fallback: "PACKET_SIGNATURE_POLICY_BALANCED",
+  },
+};
+
+function fillStaticSelect(id, tag, options = {}) {
+  const spec = STATIC_SELECTS[id];
+  fillSelect($(id), spec.options, spec.prefix, spec.fallback, tag, options);
+}
+
+function populateStaticSelects(tag = null, options = {}) {
+  for (const id of Object.keys(STATIC_SELECTS)) fillStaticSelect(id, tag, options);
+}
+
+// A fresh page load takes every input and checkbox from index.html. A reset
+// gives back exactly that (defaultValue/defaultChecked), so the HTML stays the
+// only copy of those defaults.
+function restoreHtmlDefaults(ids) {
+  for (const id of ids) {
+    const el = $(id);
+    if (el.type === "checkbox") el.checked = el.defaultChecked;
+    else el.value = el.defaultValue;
+  }
 }
 
 function numericOptionHtml(values, selected, labeller = String) {
@@ -305,22 +327,25 @@ function range(min, max) {
   return Array.from({ length: max - min + 1 }, (_, index) => min + index);
 }
 
-async function loadBuildOptions() {
-  state.buildOptions = await fetchJson("/api/build-options");
+function resetBuildOptionControls() {
+  if (!state.buildOptions) return;
   const fields = state.buildOptions.customLora.fields;
   $("loraBandwidth").innerHTML = numericOptionHtml(
     fields.bandwidthKhz.choices,
     fields.bandwidthKhz.default,
     (value) => BANDWIDTH_LABELS[value] || String(value),
   );
+  $("loraBandwidth").value = String(fields.bandwidthKhz.default);
   $("loraSpreadFactor").innerHTML = numericOptionHtml(
     range(fields.spreadFactor.min, fields.spreadFactor.max),
     fields.spreadFactor.default,
   );
+  $("loraSpreadFactor").value = String(fields.spreadFactor.default);
   $("loraCodingRate").innerHTML = numericOptionHtml(
     range(fields.codingRate.min, fields.codingRate.max),
     fields.codingRate.default,
   );
+  $("loraCodingRate").value = String(fields.codingRate.default);
   $("loraChannelNum").min = fields.channelNum.min;
   $("loraChannelNum").max = fields.channelNum.max;
   $("loraChannelNum").value = fields.channelNum.default;
@@ -330,6 +355,91 @@ async function loadBuildOptions() {
   $("loraOverrideFreq").step = frequency.step;
   $("loraOverrideFreq").value = frequency.default;
   $("okToMqtt").checked = state.buildOptions.okToMqtt.default;
+}
+
+// Per settings block (previewGroups ids), what a fresh page load gives its
+// controls. The page load runs these too, so a reset cannot drift from it.
+// Node names (step2.title) are never reset.
+const BLOCK_RESETS = {
+  "step2.title": () => {
+    restoreHtmlDefaults(["tzString"]);
+  },
+  "step3.title": (tag = selectedGateVersion()) => {
+    fillStaticSelect("loraRegion", tag, { preserve: false });
+    fillStaticSelect("modemPreset", tag, { preserve: false });
+    restoreHtmlDefaults([
+      "loraTxPower",
+      "ignoreMqtt",
+      "okToMqtt",
+      "customLoraEnabled",
+      "loraChannelNum",
+      "loraOverrideFreq",
+    ]);
+    // Same order as the page load: HTML first, then build_options.json on top.
+    resetBuildOptionControls();
+    syncCustomLora();
+    resetPresetChannelName();
+  },
+  "behaviour.title": (tag = selectedGateVersion()) => {
+    fillStaticSelect("deviceRole", tag, { preserve: false });
+    fillStaticSelect("rebroadcastMode", tag, { preserve: false });
+    restoreHtmlDefaults(["nodeInfoSecs", "deviceTelemInterval"]);
+  },
+  "step4.title": () => {
+    state.channels = [defaultChannel()];
+    state.presetChannelName = DEFAULT_CHANNEL_NAME;
+    setChannel0PskError(false);
+    renderChannels();
+  },
+  "step5.mqttHead": () => {
+    restoreHtmlDefaults([
+      "mqttAddress",
+      "mqttUsername",
+      "mqttPassword",
+      "mqttRootTopic",
+      "mqttEnabled",
+      "mqttEncryption",
+      "mqttTls",
+    ]);
+  },
+  "radios.title": () => {
+    restoreHtmlDefaults(["blePin", "wifiEnabled", "wifiSsid", "wifiPsk"]);
+    $("blePin").classList.remove("fieldError");
+  },
+  "position.title": (tag = selectedGateVersion()) => {
+    fillStaticSelect("gpsMode", tag, { preserve: false });
+    restoreHtmlDefaults([
+      "gpsUpdateInterval",
+      "positionBroadcastInterval",
+      "smartPosition",
+      "blockPositionOnEvent",
+      "fixedGpsEnabled",
+      "fixedGpsLat",
+      "fixedGpsLon",
+      "fixedGpsAlt",
+    ]);
+    syncFixedGps();
+  },
+  "security.title": (tag = selectedGateVersion()) => {
+    restoreHtmlDefaults(["adminKey", "adminKey1", "adminKey2", "securityIsManaged"]);
+    fillStaticSelect("signaturePolicy", tag, { preserve: false });
+    syncManagedMode();
+  },
+  "extra.title": () => {
+    state.extraPrefs = [];
+    renderExtraPrefs();
+  },
+};
+
+function resetFormBlocks(blockIds, tag = selectedGateVersion()) {
+  for (const id of blockIds) {
+    if (BLOCK_RESETS[id]) BLOCK_RESETS[id](tag);
+  }
+}
+
+async function loadBuildOptions() {
+  state.buildOptions = await fetchJson("/api/build-options");
+  resetBuildOptionControls();
   renderTtlNotice();
 }
 
@@ -863,6 +973,17 @@ function syncPresetChannelName() {
     renderChannels();
   }
   state.presetChannelName = next;
+}
+
+// The inverse, for a LoRa block reset: a primary channel whose name still follows
+// the preset gets the name a fresh page load gives it. A typed name stays.
+function resetPresetChannelName() {
+  const first = state.channels[0];
+  if (first && first.name === state.presetChannelName && first.name !== DEFAULT_CHANNEL_NAME) {
+    first.name = DEFAULT_CHANNEL_NAME;
+    renderChannels();
+  }
+  state.presetChannelName = DEFAULT_CHANNEL_NAME;
 }
 
 function defaultChannel() {
@@ -1447,9 +1568,12 @@ function codeOptionMacros() {
 
 // The preview follows the order of the form so a key is easy to find, with the
 // keys nobody chose (this firmware's own defaults) last.
-function previewGroups(prefs) {
+function previewGroups(prefs, { includeAllExtras = false } = {}) {
   const nativeOkToMqtt = state.buildOptions ? state.buildOptions.okToMqtt.nativeMacro : null;
   const loraMacros = codeOptionMacroNames().filter((key) => key !== nativeOkToMqtt);
+  const extraKeys = includeAllExtras
+    ? Object.keys(prefs).filter((key) => !isFormManagedKey(key)).sort()
+    : state.extraPrefs.map((row) => row.key).filter(Boolean);
   const ordered = [
     ["step2.title", ["USERPREFS_CONFIG_OWNER_LONG_NAME", "USERPREFS_CONFIG_OWNER_SHORT_NAME", "USERPREFS_TZ_STRING"]],
     [
@@ -1521,7 +1645,7 @@ function previewGroups(prefs) {
         "USERPREFS_CONFIG_SECURITY_IS_MANAGED",
       ],
     ],
-    ["extra.title", state.extraPrefs.map((row) => row.key).filter(Boolean)],
+    ["extra.title", extraKeys],
   ];
 
   const groups = [];
@@ -1533,11 +1657,11 @@ function previewGroups(prefs) {
       placed.add(key);
       entries.push([key, prefs[key]]);
     }
-    if (entries.length) groups.push({ label: t(label), entries });
+    if (entries.length) groups.push({ id: label, label: t(label), entries });
   }
   const leftover = Object.keys(prefs).filter((key) => !placed.has(key)).sort();
   if (leftover.length) {
-    groups.push({ label: t("preview.defaults"), entries: leftover.map((key) => [key, prefs[key]]) });
+    groups.push({ id: "preview.defaults", label: t("preview.defaults"), entries: leftover.map((key) => [key, prefs[key]]) });
   }
   return groups;
 }
@@ -1820,7 +1944,7 @@ function bindEvents() {
     renderExtraPrefs();
   });
   document.querySelectorAll("input, select").forEach((input) => {
-    if (input.closest("#channelRows") || input.closest("#extraRows")) return;
+    if (input.closest("#channelRows") || input.closest("#extraRows") || input.closest("#profileCombo")) return;
     if (input.classList.contains("combo-input")) return;
     input.addEventListener("input", updatePrefsPreview);
     input.addEventListener("change", updatePrefsPreview);
@@ -1854,11 +1978,10 @@ function bindEvents() {
 
 applyI18n();
 skinSelects();
-populateStaticSelects();
+resetFormBlocks(Object.keys(BLOCK_RESETS), null);
+if (typeof bindProfiles === "function") bindProfiles();
 bindEvents();
 bindCombos();
-state.channels = [defaultChannel()];
-renderChannels();
 
 const buildViewToken = decodeURIComponent(/^\/build\/([^/]+)\/?$/.exec(location.pathname)?.[1] ?? "");
 
@@ -1874,7 +1997,13 @@ if (buildViewToken) {
     .then(() => loadExistingBuild(buildViewToken))
     .catch((error) => setStatus(error.message, true));
 } else {
-  Promise.all([loadDevices(), loadBuildOptions(), loadFirmwares()])
+  const initialLoads = [loadDevices(), loadBuildOptions(), loadFirmwares()];
+  if (typeof loadProfiles === "function") initialLoads.push(loadProfiles());
+  Promise.all(initialLoads)
     .then(() => loadVersions(false))
+    .then(() => {
+      if (typeof applyUrlProfile === "function") applyUrlProfile();
+      state.profilesReady = true;
+    })
     .catch((error) => setStatus(error.message, true));
 }

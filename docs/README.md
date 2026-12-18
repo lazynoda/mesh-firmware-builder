@@ -13,6 +13,8 @@ New here? Start with the [project README](../README.md).
 - [Configuration](configuration.md): every `MB_*` environment variable.
 - [Firmware Sources](firmwares.md): the firmwares users can pick, in
   `data/firmwares.json`.
+- [Mesh Profiles](profiles.md): regional mesh presets under `profiles/`, format,
+  icon rules and local validation.
 
 ## How It Works
 

@@ -1,0 +1,20 @@
+{
+  "name": "US MediumFast Test",
+  "tags": ["USA", "MediumFast", "915"],
+  "config": {
+    "USERPREFS_CONFIG_LORA_REGION": "meshtastic_Config_LoRaConfig_RegionCode_US",
+    "USERPREFS_LORACONFIG_MODEM_PRESET": "meshtastic_Config_LoRaConfig_ModemPreset_MEDIUM_FAST",
+    "USERPREFS_LORACONFIG_TX_POWER": "20",
+    "USERPREFS_CHANNELS_TO_WRITE": "2",
+    "USERPREFS_CHANNEL_0_NAME": "MediumFast",
+    "USERPREFS_CHANNEL_0_PSK": "{ 0x01 }",
+    "USERPREFS_CHANNEL_0_PRECISION": "14",
+    "USERPREFS_CHANNEL_1_NAME": "LocalOps",
+    "USERPREFS_CHANNEL_1_PSK": "{ 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0x99, 0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff, 0x10 }",
+    "USERPREFS_CHANNEL_1_PRECISION": "12",
+    "USERPREFS_FIXED_GPS": "",
+    "USERPREFS_FIXED_GPS_LAT": "37.7749",
+    "USERPREFS_FIXED_GPS_LON": "-122.4194",
+    "USERPREFS_LORA_TX_DISABLED": "1"
+  }
+}

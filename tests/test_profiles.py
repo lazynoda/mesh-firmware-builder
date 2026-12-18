@@ -1,0 +1,538 @@
+from __future__ import annotations
+
+import contextlib
+import io
+import json
+import shutil
+import struct
+import sys
+import tempfile
+import unittest
+import zlib
+from dataclasses import replace
+from http import HTTPStatus
+from pathlib import Path
+from unittest import mock
+
+from meshtastic_builder.__main__ import main as cli_main
+from meshtastic_builder.app import MeshtasticBuilderHandler
+from meshtastic_builder.config import load_config
+from meshtastic_builder.profiles import (
+    MAX_ICON_BYTES,
+    ProfileIssue,
+    always_written_keys,
+    is_valid_profile_id,
+    load_profile_icon,
+    load_profiles,
+    run_validate_profiles,
+    template_keys_from_dir,
+    validate_icon_bytes,
+    validate_profiles,
+)
+
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def make_png(width: int, height: int) -> bytes:
+    def chunk(tag: bytes, payload: bytes) -> bytes:
+        crc = zlib.crc32(tag + payload) & 0xFFFFFFFF
+        return struct.pack(">I", len(payload)) + tag + payload + struct.pack(">I", crc)
+
+    ihdr = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
+    raw_rows = b"".join(b"\x00" + (b"\xaa\x15\x1b" * width) for _ in range(height))
+    idat = zlib.compress(raw_rows, 9)
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr) + chunk(b"IDAT", idat) + chunk(b"IEND", b"")
+
+
+def make_sandbox(tmp: Path, *, include_templates: bool = True) -> Path:
+    (tmp / "data").mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(ROOT / "data" / "build_options.json", tmp / "data" / "build_options.json")
+    (tmp / "static").mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(ROOT / "static" / "app.js", tmp / "static" / "app.js")
+    shutil.copyfile(ROOT / "static" / "prefs-import.js", tmp / "static" / "prefs-import.js")
+    (tmp / "profiles").mkdir(parents=True, exist_ok=True)
+    if include_templates:
+        tpl_dest = tmp / "tests" / "fixtures" / "frontend"
+        tpl_dest.mkdir(parents=True, exist_ok=True)
+        for src in (ROOT / "tests" / "fixtures" / "frontend").glob("*.jsonc"):
+            shutil.copyfile(src, tpl_dest / src.name)
+    return tmp
+
+
+def valid_profile_dict(name: str = "Test Mesh") -> dict:
+    return {
+        "name": name,
+        "tags": ["test", "EU_868"],
+        "config": {
+            "USERPREFS_CONFIG_LORA_REGION": "meshtastic_Config_LoRaConfig_RegionCode_EU_868",
+            "USERPREFS_LORACONFIG_USE_PRESET": "false",
+            "USERPREFS_LORACONFIG_BANDWIDTH": "62",
+            "USERPREFS_LORACONFIG_SPREAD_FACTOR": "7",
+            "USERPREFS_LORACONFIG_CODING_RATE": "5",
+            "USERPREFS_LORACONFIG_OVERRIDE_FREQUENCY": "869.618",
+            "USERPREFS_CONFIG_LORA_CONFIG_OK_TO_MQTT": "true",
+            "USERPREFS_MQTT_ADDRESS": None,
+        },
+    }
+
+
+def write_profile(root: Path, stem: str, payload: object, icon_bytes: bytes | None = None) -> None:
+    profiles_dir = root / "profiles"
+    text = payload if isinstance(payload, str) else json.dumps(payload)
+    (profiles_dir / f"{stem}.json").write_text(text, encoding="utf-8")
+    if icon_bytes is not None:
+        (profiles_dir / f"{stem}.png").write_bytes(icon_bytes)
+
+
+class FakeHttpHandler(MeshtasticBuilderHandler):
+    def __init__(self, root_dir: Path):  # noqa: D107
+        self.config = replace(load_config(), root_dir=root_dir)
+        self.status: int | None = None
+        self.headers_sent: dict[str, str] = {}
+        self.wfile = io.BytesIO()
+
+    def send_response(self, code: int, message: str | None = None) -> None:
+        self.status = int(code)
+
+    def send_header(self, keyword: str, value: str) -> None:
+        self.headers_sent[keyword] = value
+
+    def end_headers(self) -> None:
+        return None
+
+    def request(self, method: str, path: str) -> FakeHttpHandler:
+        self.path = path
+        if method == "GET":
+            self.do_GET()
+        else:
+            self.do_HEAD()
+        return self
+
+
+class ProfileValidationTests(unittest.TestCase):
+    def test_repo_profiles_pass_validation(self):
+        self.assertEqual(validate_profiles(ROOT), [])
+        self.assertEqual(run_validate_profiles(ROOT), 0)
+
+    def test_issue_formatting_with_and_without_key(self):
+        self.assertEqual(ProfileIssue("a.json", None, "bad").format(), "a.json: bad")
+        self.assertEqual(ProfileIssue("a.json", "USERPREFS_X", "bad").format(), "a.json: USERPREFS_X: bad")
+
+    def test_profile_id_regex_and_length(self):
+        for good in ("espana-sfn", "a", "mesh-1-2", "a" * 40):
+            self.assertTrue(is_valid_profile_id(good), good)
+        for bad in ("", "-a", "a-", "a--b", "Espana", "a_b", "../x", "a/b", "a" * 41):
+            self.assertFalse(is_valid_profile_id(bad), bad)
+
+    def test_always_written_keys_derived_from_frontend_code(self):
+        always = always_written_keys(ROOT)
+        for expected in (
+            "USERPREFS_CONFIG_LORA_REGION",
+            "USERPREFS_CONFIG_LORA_IGNORE_MQTT",
+            "USERPREFS_TZ_STRING",
+            "USERPREFS_CONFIG_DEVICE_ROLE",
+            "USERPREFS_LORACONFIG_MODEM_PRESET",
+            "USERPREFS_CONFIG_LORA_CONFIG_OK_TO_MQTT",
+            "USERPREFS_CONFIG_LORA_OK_TO_MQTT",
+            "USERPREFS_CHANNELS_TO_WRITE",
+            "USERPREFS_CHANNEL_0_NAME",
+            "USERPREFS_CHANNEL_0_PRECISION",
+            "USERPREFS_CHANNEL_0_UPLINK_ENABLED",
+            "USERPREFS_CHANNEL_0_DOWNLINK_ENABLED",
+        ):
+            self.assertIn(expected, always)
+        for optional in (
+            "USERPREFS_MQTT_ADDRESS",
+            "USERPREFS_MQTT_USERNAME",
+            "USERPREFS_MQTT_PASSWORD",
+            "USERPREFS_LORACONFIG_TX_POWER",
+            "USERPREFS_CHANNEL_0_PSK",
+            "USERPREFS_CONFIG_DEVICE_NODE_INFO_BROADCAST_SECS",
+            "USERPREFS_FIXED_BLUETOOTH",
+        ):
+            self.assertNotIn(optional, always)
+
+    def test_icon_validation_accepts_64x64_and_128x64_and_rejects_bad_icons(self):
+        self.assertIsNone(validate_icon_bytes(make_png(64, 64)))
+        self.assertIsNone(validate_icon_bytes(make_png(128, 64)))
+        self.assertIn("64x65", validate_icon_bytes(make_png(64, 65)) or "")
+        self.assertIn("129x64", validate_icon_bytes(make_png(129, 64)) or "")
+        # JPEG renamed to .png, SVG, truncated bytes, bad IHDR chunk, and 16 KB + 1 byte.
+        jpeg_bytes = b"\xff\xd8\xff\xe0" + b"\x00" * 60
+        self.assertEqual(validate_icon_bytes(jpeg_bytes), "icon is not a valid PNG")
+        self.assertEqual(validate_icon_bytes(b"<svg xmlns='http://www.w3.org/2000/svg'/>"), "icon is not a valid PNG")
+        self.assertEqual(validate_icon_bytes(b"\x89PNG\r\n\x1a\nshort"), "icon is not a valid PNG")
+        bad_ihdr = b"\x89PNG\r\n\x1a\n" + struct.pack(">I4s", 13, b"TEXT") + b"\x00" * 20
+        self.assertEqual(validate_icon_bytes(bad_ihdr), "PNG missing valid IHDR chunk")
+        bad_ihdr_len = b"\x89PNG\r\n\x1a\n" + struct.pack(">I4s", 10, b"IHDR") + b"\x00" * 20
+        self.assertEqual(validate_icon_bytes(bad_ihdr_len), "PNG missing valid IHDR chunk")
+        oversized = make_png(64, 64) + b"\x00" * (MAX_ICON_BYTES + 1 - len(make_png(64, 64)))
+        self.assertEqual(len(oversized), MAX_ICON_BYTES + 1)
+        self.assertIn("exceeds", validate_icon_bytes(oversized) or "")
+
+    def test_missing_templates_or_missing_and_empty_profiles_dir(self):
+        with tempfile.TemporaryDirectory() as tmp_name:
+            tmp = Path(tmp_name)
+            self.assertEqual(template_keys_from_dir(tmp / "missing"), set())
+            empty_tpl = tmp / "empty-tpl"
+            empty_tpl.mkdir()
+            self.assertEqual(template_keys_from_dir(empty_tpl), set())
+
+            sandbox = make_sandbox(tmp / "box", include_templates=False)
+            issues = validate_profiles(sandbox)
+            self.assertEqual(len(issues), 1)
+            self.assertIn("no userPrefs.jsonc templates found", issues[0].reason)
+
+            # Empty profiles/ dir with templates present passes with 0 profiles.
+            with_tpl = make_sandbox(tmp / "empty-profiles", include_templates=True)
+            self.assertEqual(validate_profiles(with_tpl), [])
+            self.assertEqual(load_profiles(with_tpl), [])
+
+            # Missing profiles/ dir reports an issue on validate and returns [] at runtime.
+            shutil.rmtree(with_tpl / "profiles")
+            missing_issues = validate_profiles(with_tpl)
+            self.assertEqual(len(missing_issues), 1)
+            self.assertIn("profiles directory not found", missing_issues[0].reason)
+            self.assertEqual(load_profiles(with_tpl), [])
+
+    def test_directory_hygiene_unknown_files_orphans_and_case_duplicates(self):
+        with tempfile.TemporaryDirectory() as tmp_name:
+            root = make_sandbox(Path(tmp_name))
+            png64 = make_png(64, 64)
+            write_profile(root, "alpha", valid_profile_dict("Alpha"), png64)
+            write_profile(root, "ALPHA", valid_profile_dict("Alpha Upper"), png64)
+            write_profile(root, "no-icon", valid_profile_dict("No Icon"), None)
+            (root / "profiles" / "orphan.png").write_bytes(png64)
+            (root / "profiles" / "notes.svg").write_text("<svg/>", encoding="utf-8")
+            (root / "profiles" / "subdir").mkdir()
+
+            issues = validate_profiles(root)
+            reasons = {(item.file, item.reason) for item in issues}
+            self.assertIn(("notes.svg", "unexpected entry in profiles/"), reasons)
+            self.assertIn(("subdir", "unexpected entry in profiles/"), reasons)
+            self.assertIn(("orphan.png", "missing orphan.json"), reasons)
+            self.assertIn(("no-icon.png", "missing icon file"), reasons)
+            self.assertIn(("alpha.json", "duplicate profile id (case-insensitive)"), reasons)
+            self.assertIn(("ALPHA.json", "duplicate profile id (case-insensitive)"), reasons)
+            self.assertIn(("ALPHA.json", "invalid profile id"), reasons)
+
+    def test_schema_fields_null_rules_and_value_rule_families(self):
+        with tempfile.TemporaryDirectory() as tmp_name:
+            root = make_sandbox(Path(tmp_name))
+            png64 = make_png(64, 64)
+            png128 = make_png(128, 64)
+
+            # Good profiles with 64x64, 128x64, optional nulls, channel 4 key, GPS floats/ints and 32-byte admin key.
+            admin_bytes = "{ " + ", ".join(f"0x{i:02x}" for i in range(1, 33)) + " }"
+            good = valid_profile_dict("Good 64")
+            good["config"].update(
+                {
+                    "USERPREFS_CHANNEL_4_NAME": "ExtraChan",
+                    "USERPREFS_CHANNEL_0_PSK": "{ 0x01 }",
+                    "USERPREFS_USE_ADMIN_KEY_0": admin_bytes,
+                    "USERPREFS_FIXED_GPS_LAT": " 40.4168 ",
+                    "USERPREFS_FIXED_GPS_ALT": "-50",
+                    "USERPREFS_LORACONFIG_TX_POWER": None,
+                }
+            )
+            write_profile(root, "good-64", good, png64)
+            write_profile(root, "good-128", valid_profile_dict("Good 128"), png128)
+            self.assertEqual(validate_profiles(root), [])
+
+            # Invalid JSON, non-object JSON, empty object (missing all 3 fields), and unknown field.
+            write_profile(root, "bad-syntax", "{not json", png64)
+            write_profile(root, "bad-array", "[]", png64)
+            write_profile(root, "bad-empty-obj", {}, png64)
+            write_profile(
+                root,
+                "bad-fields",
+                {
+                    "name": "   ",
+                    "tags": [""],
+                    "config": {},
+                    "extraField": "nope",
+                },
+                make_png(64, 65),
+            )
+            write_profile(
+                root,
+                "bad-types",
+                {
+                    "name": 123,
+                    "tags": "not-a-list",
+                    "config": [],
+                },
+                png64,
+            )
+            write_profile(
+                root,
+                "bad-lengths",
+                {
+                    "name": "n" * 41,
+                    "tags": [],
+                    "config": {"USERPREFS_lower": "1"},
+                },
+                png64,
+            )
+            write_profile(
+                root,
+                "bad-tags-many",
+                {
+                    "name": "Too Many Tags",
+                    "tags": [f"t{i}" for i in range(11)],
+                    "config": {"USERPREFS_CONFIG_LORA_REGION": "meshtastic_Config_LoRaConfig_RegionCode_EU_868"},
+                },
+                png64,
+            )
+            write_profile(
+                root,
+                "bad-tag-items",
+                {
+                    "name": "Bad Tag Items",
+                    "tags": ["ok", 123],
+                    "config": {"USERPREFS_CONFIG_LORA_REGION": "meshtastic_Config_LoRaConfig_RegionCode_EU_868"},
+                },
+                png64,
+            )
+            write_profile(
+                root,
+                "bad-tag-long",
+                {
+                    "name": "Long Tag",
+                    "tags": ["t" * 31],
+                    "config": {"USERPREFS_CONFIG_LORA_REGION": "meshtastic_Config_LoRaConfig_RegionCode_EU_868"},
+                },
+                png64,
+            )
+
+            # Every config value rule family + null on always-written key + unknown key + bad key prefix + non-str value.
+            write_profile(
+                root,
+                "bad-values",
+                {
+                    "name": "Bad Values",
+                    "tags": ["bad"],
+                    "config": {
+                        "NOT_USERPREFS": "1",
+                        "USERPREFS_DOES_NOT_EXIST": "1",
+                        "USERPREFS_CONFIG_LORA_REGION": None,
+                        "USERPREFS_CONFIG_LORA_IGNORE_MQTT": "not-a-bool",
+                        "USERPREFS_CONFIG_DEVICE_ROLE": "SECRET_ROLE_VALUE",
+                        "USERPREFS_LORACONFIG_TX_POWER": "99",
+                        "USERPREFS_FIXED_GPS_LAT": "190.5",
+                        "USERPREFS_FIXED_GPS_ALT": "-9999",
+                        "USERPREFS_MQTT_PASSWORD": "123456",
+                        "USERPREFS_MQTT_ROOT_TOPIC": "x" * 40,
+                        "USERPREFS_MQTT_ADDRESS": 'bad"quote',
+                        "USERPREFS_TZ_STRING": "Europe/Madrid",
+                        "USERPREFS_CHANNELS_TO_WRITE": "9",
+                        "USERPREFS_CHANNEL_0_PRECISION": "33",
+                        "USERPREFS_CHANNEL_0_PSK": "AQ==",
+                        "USERPREFS_USE_ADMIN_KEY_0": "{ 0x01 }",
+                        "USERPREFS_CONFIG_LORA_CONFIG_OK_TO_MQTT": "maybe",
+                        "USERPREFS_LORACONFIG_USE_PRESET": "true",
+                        "USERPREFS_LORACONFIG_BANDWIDTH": "100",
+                        "USERPREFS_LORACONFIG_SPREAD_FACTOR": "99",
+                        "USERPREFS_LORACONFIG_CODING_RATE": "not-int",
+                        "USERPREFS_LORACONFIG_OVERRIDE_FREQUENCY": "1e5",
+                        "USERPREFS_LORACONFIG_CHANNEL_NUM": 4,
+                        "USERPREFS_MQTT_USERNAME": "a" * 8200,
+                    },
+                },
+                png64,
+            )
+            write_profile(
+                root,
+                "bad-freq-range",
+                {
+                    "name": "Bad Freq Range",
+                    "tags": ["freq"],
+                    "config": {
+                        "USERPREFS_LORACONFIG_OVERRIDE_FREQUENCY": "1500.5",
+                        "USERPREFS_LORACONFIG_SPREAD_FACTOR": "1",
+                        "USERPREFS_LORACONFIG_CODING_RATE": "١",
+                        "USERPREFS_CHANNEL_0_PSK": "{ " + ", ".join("0x01" for _ in range(33)) + " }",
+                    },
+                },
+                png64,
+            )
+            write_profile(
+                root,
+                "bad-freq-low",
+                {
+                    "name": "Bad Freq Low",
+                    "tags": ["freq"],
+                    "config": {
+                        "USERPREFS_LORACONFIG_OVERRIDE_FREQUENCY": "-1.5",
+                    },
+                },
+                png64,
+            )
+
+            issues = validate_profiles(root)
+            by_file_key = {(item.file, item.key): item.reason for item in issues}
+
+            self.assertEqual(by_file_key[("bad-syntax.json", None)], "invalid JSON")
+            self.assertEqual(by_file_key[("bad-array.json", None)], "profile JSON must be an object")
+            bad_empty_reasons = [item.reason for item in issues if item.file == "bad-empty-obj.json"]
+            self.assertIn("missing required field 'config'", bad_empty_reasons)
+            self.assertIn("missing required field 'name'", bad_empty_reasons)
+            self.assertIn("missing required field 'tags'", bad_empty_reasons)
+
+            bad_fields_reasons = [item.reason for item in issues if item.file == "bad-fields.json"]
+            self.assertIn("unknown field 'extraField'", bad_fields_reasons)
+            self.assertTrue(any("'name'" in r for r in bad_fields_reasons))
+            self.assertTrue(any("'tags'" in r for r in bad_fields_reasons))
+            self.assertTrue(any("'config'" in r for r in bad_fields_reasons))
+            self.assertIn(("bad-fields.png", None), by_file_key)
+
+            for expected_key in (
+                "NOT_USERPREFS",
+                "USERPREFS_DOES_NOT_EXIST",
+                "USERPREFS_CONFIG_LORA_REGION",
+                "USERPREFS_CONFIG_LORA_IGNORE_MQTT",
+                "USERPREFS_CONFIG_DEVICE_ROLE",
+                "USERPREFS_LORACONFIG_TX_POWER",
+                "USERPREFS_FIXED_GPS_LAT",
+                "USERPREFS_FIXED_GPS_ALT",
+                "USERPREFS_MQTT_PASSWORD",
+                "USERPREFS_MQTT_ROOT_TOPIC",
+                "USERPREFS_MQTT_ADDRESS",
+                "USERPREFS_TZ_STRING",
+                "USERPREFS_CHANNELS_TO_WRITE",
+                "USERPREFS_CHANNEL_0_PRECISION",
+                "USERPREFS_CHANNEL_0_PSK",
+                "USERPREFS_USE_ADMIN_KEY_0",
+                "USERPREFS_CONFIG_LORA_CONFIG_OK_TO_MQTT",
+                "USERPREFS_LORACONFIG_USE_PRESET",
+                "USERPREFS_LORACONFIG_BANDWIDTH",
+                "USERPREFS_LORACONFIG_SPREAD_FACTOR",
+                "USERPREFS_LORACONFIG_CODING_RATE",
+                "USERPREFS_LORACONFIG_OVERRIDE_FREQUENCY",
+                "USERPREFS_LORACONFIG_CHANNEL_NUM",
+                "USERPREFS_MQTT_USERNAME",
+            ):
+                self.assertIn(("bad-values.json", expected_key), by_file_key)
+            self.assertIn(("bad-freq-range.json", "USERPREFS_LORACONFIG_OVERRIDE_FREQUENCY"), by_file_key)
+
+            # No validation reason ever contains a rejected config value.
+            for item in issues:
+                self.assertNotIn("SECRET_ROLE_VALUE", item.format())
+
+            # Minimal template dir without USERPREFS_CHANNELS_TO_WRITE rejects channel keys not in template.
+            min_tpl = Path(tmp_name) / "min-tpl"
+            min_tpl.mkdir()
+            (min_tpl / "min.jsonc").write_text('{"USERPREFS_CONFIG_LORA_REGION": "x"}\n', encoding="utf-8")
+            min_issues = validate_profiles(root, templates_dir=min_tpl)
+            self.assertTrue(any(item.key == "USERPREFS_CHANNEL_4_NAME" for item in min_issues))
+
+    def test_cli_validate_profiles_succeeds_and_fails_with_listed_problems(self):
+        with mock.patch.object(sys, "argv", ["mesh-firmware-builder", "validate-profiles"]):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                cli_main()
+            self.assertEqual(out.getvalue(), "")
+
+        with tempfile.TemporaryDirectory() as tmp_name:
+            root = make_sandbox(Path(tmp_name))
+            write_profile(root, "broken", {"name": "Broken", "tags": ["x"], "config": {"USERPREFS_TZ_STRING": None}}, None)
+            cfg = replace(load_config(), root_dir=root)
+            tpl_dir = str(root / "tests" / "fixtures" / "frontend")
+            out = io.StringIO()
+            with (
+                mock.patch("meshtastic_builder.__main__.load_config", return_value=cfg),
+                mock.patch.object(sys, "argv", ["mesh-firmware-builder", "validate-profiles", "--templates", tpl_dir]),
+                contextlib.redirect_stdout(out),
+            ):
+                with self.assertRaises(SystemExit) as ctx:
+                    cli_main()
+            self.assertEqual(ctx.exception.code, 1)
+            printed = out.getvalue()
+            self.assertIn("broken.png: missing icon file", printed)
+            self.assertIn("broken.json: USERPREFS_TZ_STRING:", printed)
+
+
+class ProfileServerAndRuntimeTests(unittest.TestCase):
+    def test_runtime_skips_broken_profile_logs_without_values_and_sorts_case_insensitively(self):
+        with tempfile.TemporaryDirectory() as tmp_name:
+            # Also test without tests/fixtures/frontend (as in the Docker image where tests/ is .dockerignored).
+            root = make_sandbox(Path(tmp_name), include_templates=False)
+            png = make_png(128, 64)
+            write_profile(root, "zeta-mesh", valid_profile_dict("zeta mesh"), png)
+            write_profile(root, "alpha-mesh", valid_profile_dict("Alpha Mesh"), png)
+            broken = valid_profile_dict("Broken")
+            broken["config"]["USERPREFS_CONFIG_LORA_REGION"] = "TOP_SECRET_VALUE_NEVER_LOG"
+            write_profile(root, "broken-mesh", broken, png)
+            write_profile(root, "syntax-bad", "{bad", png)
+
+            with self.assertLogs("meshtastic_builder.profiles", level="WARNING") as captured:
+                handler = FakeHttpHandler(root).request("GET", "/api/profiles")
+
+            self.assertEqual(handler.status, HTTPStatus.OK)
+            payload = json.loads(handler.wfile.getvalue().decode("utf-8"))
+            self.assertEqual([item["id"] for item in payload["profiles"]], ["alpha-mesh", "zeta-mesh"])
+            self.assertEqual(payload["profiles"][0]["icon"], "/profiles/alpha-mesh.png")
+            # Explicit templates_dir argument to load_profiles:
+            with self.assertLogs("meshtastic_builder.profiles", level="WARNING"):
+                explicit = load_profiles(root, templates_dir=ROOT / "tests" / "fixtures" / "frontend")
+            self.assertEqual([item["id"] for item in explicit], ["alpha-mesh", "zeta-mesh"])
+
+            # Exactly one warning log line per skipped broken profile, naming file and reason only (no values).
+            self.assertEqual(len(captured.output), 2)
+            joined_logs = "\n".join(captured.output)
+            self.assertIn("broken-mesh.json", joined_logs)
+            self.assertIn("syntax-bad.json", joined_logs)
+            self.assertNotIn("TOP_SECRET_VALUE_NEVER_LOG", joined_logs)
+
+            # HEAD on /api/profiles is 405 Method Not Allowed like the other JSON catalog endpoints.
+            head_api = FakeHttpHandler(root).request("HEAD", "/api/profiles")
+            self.assertEqual(head_api.status, HTTPStatus.METHOD_NOT_ALLOWED)
+
+    def test_icon_route_serves_png_supports_head_404s_unknown_and_blocks_traversal_before_fs(self):
+        get_ok = FakeHttpHandler(ROOT).request("GET", "/profiles/espana-sfn.png")
+        self.assertEqual(get_ok.status, HTTPStatus.OK)
+        self.assertEqual(get_ok.headers_sent["Content-Type"], "image/png")
+        expected_bytes = (ROOT / "profiles" / "espana-sfn.png").read_bytes()
+        self.assertEqual(get_ok.wfile.getvalue(), expected_bytes)
+
+        head_ok = FakeHttpHandler(ROOT).request("HEAD", "/profiles/espana-sfn.png")
+        self.assertEqual(head_ok.status, HTTPStatus.OK)
+        self.assertEqual(head_ok.headers_sent["Content-Type"], "image/png")
+        self.assertEqual(int(head_ok.headers_sent["Content-Length"]), len(expected_bytes))
+        self.assertEqual(head_ok.wfile.getvalue(), b"")
+
+        # Unknown valid id -> 404.
+        missing = FakeHttpHandler(ROOT).request("GET", "/profiles/no-such-profile.png")
+        self.assertEqual(missing.status, HTTPStatus.NOT_FOUND)
+
+        # Corrupt PNG on disk or orphan PNG without matching .json -> 404.
+        with tempfile.TemporaryDirectory() as tmp_name:
+            root = make_sandbox(Path(tmp_name), include_templates=False)
+            write_profile(root, "corrupt-icon", valid_profile_dict("Corrupt"), b"not-a-png")
+            (root / "profiles" / "orphan-only.png").write_bytes(make_png(64, 64))
+            corrupt = FakeHttpHandler(root).request("GET", "/profiles/corrupt-icon.png")
+            self.assertEqual(corrupt.status, HTTPStatus.NOT_FOUND)
+            orphan = FakeHttpHandler(root).request("GET", "/profiles/orphan-only.png")
+            self.assertEqual(orphan.status, HTTPStatus.NOT_FOUND)
+
+        # Traversal and non-regex ids are rejected BEFORE any filesystem access.
+        traversal_paths = (
+            "/profiles/../data/devices.json",
+            "/profiles/../data/devices.png",
+            "/profiles/../../etc/passwd.png",
+            "/profiles/..%2f..%2fetc%2fpasswd.png",
+            "/profiles/Bad_Upper.png",
+            "/profiles/espana-sfn.svg",
+            "/profiles/.png",
+        )
+        with mock.patch.object(Path, "is_file", side_effect=AssertionError("filesystem accessed before regex check")):
+            for bad_path in traversal_paths:
+                with self.subTest(path=bad_path):
+                    resp = FakeHttpHandler(ROOT).request("GET", bad_path)
+                    self.assertEqual(resp.status, HTTPStatus.NOT_FOUND)
+                    self.assertIsNone(load_profile_icon(ROOT, bad_path.removeprefix("/profiles/")))
+
+
+if __name__ == "__main__":
+    unittest.main()

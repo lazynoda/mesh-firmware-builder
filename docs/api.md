@@ -183,6 +183,36 @@ branch head.
 The server uses a local cache under `var/cache/userprefs/` (one subdirectory
 per firmware other than `meshtastic`; branch templates are cached per commit). If fetching from GitHub fails, it falls back to `data/userPrefs.fallback.jsonc`.
 
+## `GET /api/profiles`
+
+Lists the validated regional mesh profiles from [`profiles/`](profiles.md),
+sorted case-insensitively by `name`. Profile names and tags are returned
+verbatim and never translated. If a file under `profiles/` fails validation at
+runtime, it is skipped with one warning log line (file and reason only, no
+values) rather than failing the endpoint.
+
+```json
+{
+  "profiles": [
+    {
+      "id": "espana-sfn",
+      "name": "España SFN",
+      "tags": ["España", "Spain", "SFNarrow", "EU_868", "meshtastic.es"],
+      "config": {
+        "USERPREFS_CONFIG_LORA_REGION": "meshtastic_Config_LoRaConfig_RegionCode_EU_868"
+      },
+      "icon": "/profiles/espana-sfn.png"
+    }
+  ]
+}
+```
+
+## `GET /profiles/<id>.png`
+
+Serves a profile's PNG icon (`Content-Type: image/png`). `<id>` is checked
+against `^[a-z0-9]+(-[a-z0-9]+)*$` (at most 40 characters) before any filesystem
+access; invalid or unknown ids return `404`. `HEAD` is also supported.
+
 ## `POST /api/builds`
 
 Creates a queued build request.

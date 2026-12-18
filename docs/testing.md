@@ -72,14 +72,20 @@ a setter defined on a `<select>` element, which `skinSelect` relies on.
 ## Continuous Integration
 
 `.github/workflows/ci.yml` runs on every push to `main`, on pull requests and
-on demand. It has two jobs:
+on demand. It has three jobs:
 
-- **Tests:** the unit tests on Python 3.12 (the image's version), `node --check`
-  on `static/*.js`, the frontend option tests, `bash -n` on `docker/*.sh`, and
-  `data/*.json` must parse.
+- **Tests:** the unit tests on Python 3.12 (the image's version) under
+  `coverage run --branch` with 100% line and branch coverage enforced on
+  `meshtastic_builder/profiles.py`, `node --check` on `static/*.js`, the
+  frontend option and profile tests (with Node 22 built-in coverage enforcing
+  100% lines and branches on `static/profiles.js`), `bash -n` on `docker/*.sh`,
+  and `data/*.json` must parse.
+- **Profiles:** runs `python -B -m meshtastic_builder validate-profiles` against
+  every profile in `profiles/`.
 - **Image:** `docker compose config`, builds the web image from `Dockerfile`,
   starts it and checks `/api/health`, that `/` shows the version in
-  `meshtastic_builder/__init__.py`, and that the static files are served.
+  `meshtastic_builder/__init__.py`, that `/api/profiles` and a profile icon
+  answer, and that the static files are served.
 
 It does not build `docker/builder.Dockerfile` (about 11 GB, and its prewarm
 compiles firmware for about an hour) and runs no real firmware build. Changes
@@ -132,6 +138,7 @@ to the build pipeline still need a real build on the VM.
 - `tests/test_firmware_versions.py`
 - `tests/test_health.py`
 - `tests/test_jsonc.py`
+- `tests/test_profiles.py`
 - `tests/test_queue_eta.py`
 - `tests/test_security.py`
 - `tests/test_submissions.py`
