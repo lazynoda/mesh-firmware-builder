@@ -408,6 +408,102 @@ class SubmissionTests(unittest.TestCase):
             with self.subTest(value=value):
                 self.assertIs(block_position_on_event_channel(value), expected)
 
+    def test_fixed_gps_non_ascii_digits_rejected_by_api(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            config = replace(
+                load_config(),
+                data_dir=tmp_path,
+                db_path=tmp_path / "test.sqlite",
+                artifact_dir=tmp_path / "artifacts",
+                job_dir=tmp_path / "jobs",
+                cache_dir=tmp_path / "cache",
+            )
+            initialize_database(config)
+            sha = "a" * 40
+            tag = "v2.8.3.65961e2"
+            upsert_firmware_versions(
+                config,
+                [{"tag": tag, "sha": sha, "release_name": tag, "supported": 1}],
+                firmware_id="meshtastic",
+            )
+            template_path = userprefs_cache_path(config, tag, firmware_id="meshtastic")
+            template_path.parent.mkdir(parents=True, exist_ok=True)
+            template_path.write_text(
+                (
+                    '{\n'
+                    '  "USERPREFS_CONFIG_OWNER_LONG_NAME": "",\n'
+                    '  "USERPREFS_CONFIG_OWNER_SHORT_NAME": "",\n'
+                    '  // "USERPREFS_FIXED_GPS": "",\n'
+                    '  // "USERPREFS_FIXED_GPS_LAT": "0",\n'
+                    '  // "USERPREFS_FIXED_GPS_LON": "0",\n'
+                    '  // "USERPREFS_FIXED_GPS_ALT": "0"\n'
+                    '}\n'
+                ),
+                encoding="utf-8",
+            )
+            device = Device(id="tbeam", label="LILYGO T-Beam", platformio_env="tbeam", family="esp32", enabled=True)
+
+            def count_rows() -> int:
+                with connection(config) as conn:
+                    return int(conn.execute("SELECT COUNT(*) FROM build_requests").fetchone()[0])
+
+            def post_api(payload: dict) -> tuple[int, dict]:
+                RATE_LIMIT.clear()
+                body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+                handler = MeshtasticBuilderHandler.__new__(MeshtasticBuilderHandler)
+                handler.config = config
+                handler.path = "/api/builds"
+                handler.headers = {"Content-Length": str(len(body))}
+                handler.client_address = ("127.0.0.1", 12345)
+                handler.rfile = io.BytesIO(body)
+                handler.wfile = io.BytesIO()
+                sent: dict = {}
+                handler.send_response = lambda code, message=None: sent.setdefault("status", int(code))
+                handler.send_header = lambda k, v: None
+                handler.end_headers = lambda: None
+                handler.do_POST()
+                return sent["status"], json.loads(handler.wfile.getvalue().decode("utf-8"))
+
+            cases = (
+                (
+                    "USERPREFS_FIXED_GPS_LAT",
+                    "٤١.٣",
+                    "USERPREFS_FIXED_GPS_LAT debe ser un numero decimal simple, por ejemplo 41.3851.",
+                ),
+                (
+                    "USERPREFS_FIXED_GPS_LON",
+                    "-３.７",
+                    "USERPREFS_FIXED_GPS_LON debe ser un numero decimal simple, por ejemplo 41.3851.",
+                ),
+                (
+                    "USERPREFS_FIXED_GPS_ALT",
+                    "١٠",
+                    "USERPREFS_FIXED_GPS_ALT debe ser un numero entero.",
+                ),
+            )
+            with mock.patch.object(submissions, "get_device_for_build", return_value=device):
+                for key, bad_value, expected_error in cases:
+                    with self.subTest(key=key, value=bad_value):
+                        before = count_rows()
+                        prefs = {
+                            "USERPREFS_CONFIG_OWNER_LONG_NAME": "Nodo Test",
+                            "USERPREFS_CONFIG_OWNER_SHORT_NAME": "TST",
+                            "USERPREFS_FIXED_GPS": "",
+                            key: bad_value,
+                        }
+                        status, resp = post_api(
+                            {
+                                "deviceId": "tbeam",
+                                "firmwareId": "meshtastic",
+                                "firmwareTag": tag,
+                                "prefsJsonc": json.dumps(prefs, ensure_ascii=False),
+                            }
+                        )
+                        self.assertEqual(status, HTTPStatus.BAD_REQUEST)
+                        self.assertEqual(resp, {"error": expected_error})
+                        self.assertEqual(count_rows(), before)
+
 
 if __name__ == "__main__":
     unittest.main()

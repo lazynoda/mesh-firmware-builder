@@ -280,6 +280,41 @@ class JsoncTests(unittest.TestCase):
                     with self.assertRaisesRegex(JsoncValidationError, "debe ser un numero entero"):
                         validate_userpref_value(key, bad)
 
+    def test_fixed_gps_keys_accept_only_ascii_digits(self):
+        accepted = (
+            ("USERPREFS_FIXED_GPS_LAT", ("0", "41.3851", "-41.3851", "90", "-90", 41.3851, -41.3851)),
+            ("USERPREFS_FIXED_GPS_LON", ("0", "3.7038", "-3.7038", "180", "-180", 3.7038, -3.7038)),
+            ("USERPREFS_FIXED_GPS_ALT", ("0", "120", "-5", "-500", "100000", 120, -5)),
+        )
+        for key, values in accepted:
+            for value in values:
+                with self.subTest(accepted=key, value=value):
+                    validate_userpref_value(key, value)
+
+        rejected = (
+            (
+                "USERPREFS_FIXED_GPS_LAT",
+                "USERPREFS_FIXED_GPS_LAT debe ser un numero decimal simple, por ejemplo 41.3851.",
+                ("٤١.٣", "-٤١.٣", "٤١", "41.٣", "４１.３", "-４１.３", "４１", "41.３", "²", "⁴¹.³", "41.²"),
+            ),
+            (
+                "USERPREFS_FIXED_GPS_LON",
+                "USERPREFS_FIXED_GPS_LON debe ser un numero decimal simple, por ejemplo 41.3851.",
+                ("٣.٧", "-٣.٧", "٣", "3.٧", "３.７", "-３.７", "３", "3.７", "²", "³.⁷", "3.²"),
+            ),
+            (
+                "USERPREFS_FIXED_GPS_ALT",
+                "USERPREFS_FIXED_GPS_ALT debe ser un numero entero.",
+                ("١٠", "-١٠", "1٠", "１０", "-１０", "1０", "²", "¹⁰", "-²"),
+            ),
+        )
+        for key, expected_message, values in rejected:
+            for value in values:
+                with self.subTest(rejected=key, value=value):
+                    with self.assertRaises(JsoncValidationError) as ctx:
+                        validate_userpref_value(key, value)
+                    self.assertEqual(str(ctx.exception), expected_message)
+
 
 class HardeningTests(unittest.TestCase):
     """bin/platformio-custom.py passes some values unquoted into -D flags."""

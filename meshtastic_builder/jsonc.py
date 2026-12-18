@@ -143,9 +143,9 @@ INT_RANGE_KEYS = {
 # The firmware multiplies these into an int32 (`USERPREFS_FIXED_GPS_LAT * 1e7`), so the
 # value has to reach the compiler as a bare number. bin/platformio-custom.py only leaves
 # it bare when it looks like plain decimal, so anything else (1e5, .5, 0x10) is refused.
-PLAIN_DECIMAL_RE = re.compile(r"^-?\d+(?:\.\d+)?$")
+PLAIN_DECIMAL_RE = re.compile(r"^-?[0-9]+(?:\.[0-9]+)?$")
 
-PLAIN_INT_RE = re.compile(r"^-?\d+$")
+PLAIN_INT_RE = re.compile(r"^-?[0-9]+$")
 
 FLOAT_RANGE_KEYS = {
     "USERPREFS_FIXED_GPS_LAT": (-90.0, 90.0),

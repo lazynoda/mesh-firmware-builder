@@ -42,6 +42,24 @@ WORKER_IDLE_SECONDS = 300
 CACHE_WARM = "warm"
 CACHE_COLD = "cold"
 
+HISTORY_ROWS_SQL = """
+            SELECT id, firmware_id, firmware_sha, platformio_env, started_at, finished_at
+            FROM build_requests
+            WHERE status IN ('succeeded', 'expired')
+              AND started_at IS NOT NULL AND finished_at IS NOT NULL
+            ORDER BY finished_at DESC, id DESC
+            LIMIT ?
+            """
+
+COMPLETED_ROWS_SQL = """
+            SELECT id, firmware_id, firmware_sha, platformio_env, finished_at
+            FROM build_requests
+            WHERE status IN ('succeeded', 'expired')
+              AND finished_at IS NOT NULL
+            ORDER BY finished_at DESC, id DESC
+            LIMIT ?
+            """
+
 
 def _seconds_between(start: str | None, end: str | None) -> float | None:
     start_dt = _parse_time(start)
@@ -193,28 +211,8 @@ def queue_view(
             ORDER BY created_at ASC, id ASC
             """
         ).fetchall()
-        history_rows = conn.execute(
-            """
-            SELECT id, firmware_id, firmware_sha, platformio_env, started_at, finished_at
-            FROM build_requests
-            WHERE status IN ('succeeded', 'expired')
-              AND started_at IS NOT NULL AND finished_at IS NOT NULL
-            ORDER BY finished_at DESC, id DESC
-            LIMIT ?
-            """,
-            (HISTORY_LIMIT,),
-        ).fetchall()
-        completed_rows = conn.execute(
-            """
-            SELECT id, firmware_id, firmware_sha, platformio_env, finished_at
-            FROM build_requests
-            WHERE status IN ('succeeded', 'expired')
-              AND finished_at IS NOT NULL
-            ORDER BY finished_at DESC, id DESC
-            LIMIT ?
-            """,
-            (WARM_HISTORY_LIMIT,),
-        ).fetchall()
+        history_rows = conn.execute(HISTORY_ROWS_SQL, (HISTORY_LIMIT,)).fetchall()
+        completed_rows = conn.execute(COMPLETED_ROWS_SQL, (WARM_HISTORY_LIMIT,)).fetchall()
         warm_mark_rows = conn.execute(
             """
             SELECT firmware_id, firmware_sha, platformio_env, marked_at

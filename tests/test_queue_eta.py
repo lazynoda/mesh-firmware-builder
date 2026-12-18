@@ -629,30 +629,14 @@ class HistoryIndexTests(unittest.TestCase):
                 completed_plan = [
                     row["detail"]
                     for row in conn.execute(
-                        """
-                        EXPLAIN QUERY PLAN
-                        SELECT id, firmware_id, firmware_sha, platformio_env, finished_at
-                        FROM build_requests
-                        WHERE status IN ('succeeded', 'expired')
-                          AND finished_at IS NOT NULL
-                        ORDER BY finished_at DESC, id DESC
-                        LIMIT ?
-                        """,
+                        "EXPLAIN QUERY PLAN " + queue_eta.COMPLETED_ROWS_SQL,
                         (queue_eta.WARM_HISTORY_LIMIT,),
                     ).fetchall()
                 ]
                 history_plan = [
                     row["detail"]
                     for row in conn.execute(
-                        """
-                        EXPLAIN QUERY PLAN
-                        SELECT id, firmware_id, firmware_sha, platformio_env, started_at, finished_at
-                        FROM build_requests
-                        WHERE status IN ('succeeded', 'expired')
-                          AND started_at IS NOT NULL AND finished_at IS NOT NULL
-                        ORDER BY finished_at DESC, id DESC
-                        LIMIT ?
-                        """,
+                        "EXPLAIN QUERY PLAN " + queue_eta.HISTORY_ROWS_SQL,
                         (queue_eta.HISTORY_LIMIT,),
                     ).fetchall()
                 ]
