@@ -187,21 +187,26 @@ per firmware other than `meshtastic`; branch templates are cached per commit). I
 
 Lists the validated regional mesh profiles from [`profiles/`](profiles.md),
 sorted case-insensitively by `name`. Profile names and tags are returned
-verbatim and never translated. If a file under `profiles/` fails validation at
-runtime, it is skipped with one warning log line (file and reason only, no
-values) rather than failing the endpoint.
+verbatim and never translated. Profile ids and file names are in English (for
+example `spain-sfn`); the visible `name` may be in the mesh's own language.
+Icons are PNGs at most 96x64 pixels. If a file under `profiles/` fails
+validation at runtime, it is skipped with one warning log line (file and reason
+only, no values) rather than failing the endpoint.
+
+The page exposes these profiles through the "Choose profile" button and its
+popup; `/?profile=<id>` applies one directly. See [Mesh Profiles](profiles.md).
 
 ```json
 {
   "profiles": [
     {
-      "id": "espana-sfn",
+      "id": "spain-sfn",
       "name": "España SFN",
       "tags": ["España", "Spain", "SFNarrow", "EU_868", "meshtastic.es"],
       "config": {
         "USERPREFS_CONFIG_LORA_REGION": "meshtastic_Config_LoRaConfig_RegionCode_EU_868"
       },
-      "icon": "/profiles/espana-sfn.png"
+      "icon": "/profiles/spain-sfn.png"
     }
   ]
 }

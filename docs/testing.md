@@ -53,10 +53,13 @@ MQTT, WiFi, Bluetooth, fixed position, admin keys, the free-form section and the
 import round trip, on upstream 2.8 and 2.7, Jentastic and Nodastic.
 `notes.test.mjs` checks the notes box under the preview: the patches it lists
 against `builder.stage_patches`, the escaped values against
-`jsonc._value_for_compiler`, and every note in Spanish and English. Every case
-is then sent through the real server path (`create_build_submission`, template
-merge, code options, fake worker) and the `userPrefs.jsonc` in the ZIP must
-equal the preview, and the radio settings must be the ones the form shows.
+`jsonc._value_for_compiler`, and every note in Spanish and English.
+`profiles.test.mjs` checks the "Choose profile" button and popup, search by
+name and tag, per-block reset, the `"Perfil aplicado"` notice, and the
+`/?profile=<id>` direct apply. Every case is then sent through the real server
+path (`create_build_submission`, template merge, code options, fake worker) and
+the `userPrefs.jsonc` in the ZIP must equal the preview, and the radio settings
+must be the ones the form shows.
 
 ```bash
 cd tests/frontend
@@ -78,8 +81,9 @@ on demand. It has three jobs:
   `coverage run --branch` with 100% line and branch coverage enforced on
   `meshtastic_builder/profiles.py`, `node --check` on `static/*.js`, the
   frontend option and profile tests (with Node 22 built-in coverage enforcing
-  100% lines and branches on `static/profiles.js`), `bash -n` on `docker/*.sh`,
-  and `data/*.json` must parse.
+  100% lines and branches on `static/profiles.js`, and failing when
+  `static/profiles.js` is absent from the coverage report), `bash -n` on
+  `docker/*.sh`, and `data/*.json` must parse.
 - **Profiles:** runs `python -B -m meshtastic_builder validate-profiles` against
   every profile in `profiles/`.
 - **Image:** `docker compose config`, builds the web image from `Dockerfile`,

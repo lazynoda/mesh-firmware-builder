@@ -107,8 +107,8 @@ class CompilerFlagTests(unittest.TestCase):
                 self.assertEqual(got["USERPREFS_LORACONFIG_OVERRIDE_FREQUENCY"], "869.525")
                 self.assertEqual(got["USERPREFS_CONFIG_LORA_REGION"], "meshtastic_Config_LoRaConfig_RegionCode_EU_868")
 
-    def test_espana_sfn_profile_values_reach_compiler_on_2_8_3(self):
-        profile = json.loads((ROOT / "profiles" / "espana-sfn.json").read_text(encoding="utf-8"))
+    def test_spain_sfn_profile_values_reach_compiler_on_2_8_3(self):
+        profile = json.loads((ROOT / "profiles" / "spain-sfn.json").read_text(encoding="utf-8"))
         template = (ROOT / "tests" / "fixtures" / "frontend" / "meshtastic-v2.8.3.65961e2.userPrefs.jsonc").read_text(
             encoding="utf-8"
         )

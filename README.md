@@ -41,8 +41,9 @@ firmware version, fill in a form, and download a ZIP ready to flash.
 - Position: GPS mode, broadcast interval, smart position, fixed position.
 - Admin keys, managed mode, packet signature policy.
 - Any other key in the firmware's `userPrefs.jsonc`.
-- Regional [mesh profiles](docs/profiles.md) (such as España SFN) that fill in
-  radio, channel and public MQTT settings in one step.
+- Regional [mesh profiles](docs/profiles.md) (such as España SFN, id
+  `spain-sfn`) that fill in radio, channel and public MQTT settings in one step,
+  chosen from the "Choose profile" popup or a `/?profile=<id>` link.
 
 The full list, with what the firmware accepts and why some settings are
 rejected, is in [userPrefs Support](docs/userprefs-support.md).

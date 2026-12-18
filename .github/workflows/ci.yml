@@ -100,7 +100,7 @@ jobs:
             curl -fsS -o /dev/null "http://127.0.0.1:8080/static/$f"
           done
           curl -fsS http://127.0.0.1:8080/api/profiles > profiles.json
-          icon=$(python3 -c "import json; p = json.load(open('profiles.json'))['profiles']; assert any(i['id'] == 'espana-sfn' for i in p), p; print(p[0]['icon'])")
+          icon=$(python3 -c "import json; p = json.load(open('profiles.json'))['profiles']; assert any(i['id'] == 'spain-sfn' for i in p), p; print(p[0]['icon'])")
           curl -fsS -o icon.png "http://127.0.0.1:8080${icon}"
           python3 -c "b = open('icon.png', 'rb').read(); assert b[:8] == b'\x89PNG\r\n\x1a\n', b[:16]"
 

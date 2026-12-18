@@ -1,115 +1,103 @@
-// Mesh profile picker, confirmation dialog and URL preselection (/?profile=<id>).
+// Mesh profile popup and direct URL apply (/?profile=<id>).
 // Loaded after widgets.js and before app.js; uses app.js and prefs-import.js
 // globals once the form is initialized. Profile names and tags are never translated.
 
 let profileCatalog = [];
 let appliedProfile = null;
-let pendingProfile = undefined;
 
-function profileItems() {
-  const none = { value: "", label: t("profile.none") };
-  const items = profileCatalog.map((profile) => ({
-    value: profile.id,
-    label: profile.name,
-    icon: profile.icon,
-    tags: profile.tags.map(comboNormalize).join(" "),
-  }));
-  return [none, ...items];
+function profileGroups(profile) {
+  return previewGroups(profile.config, { includeAllExtras: true });
 }
 
-function renderProfileCombo() {
-  const selectedId =
-    pendingProfile !== undefined
-      ? pendingProfile
-        ? pendingProfile.id
-        : ""
-      : appliedProfile
-        ? appliedProfile.id
-        : "";
-  $("profileCombo").innerHTML = comboHtml(profileItems(), selectedId, {
-    valueAttrs: 'id="profileId" name="profileId"',
-    placeholder: t("profile.placeholder"),
-  });
-  $("profileId").addEventListener("change", onProfileComboChange);
-}
-
-function touchedProfileGroups(nextProfile) {
+function touchedProfileGroups(profile) {
   const combined = {};
   if (appliedProfile) Object.assign(combined, appliedProfile.config);
-  if (nextProfile) Object.assign(combined, nextProfile.config);
+  Object.assign(combined, profile.config);
   return previewGroups(combined, { includeAllExtras: true });
 }
 
-function renderProfileDialog() {
-  const groups = touchedProfileGroups(pendingProfile);
-  if (pendingProfile) {
-    $("profileDialogTitle").textContent = t("profile.confirmTitle", { name: pendingProfile.name });
-    $("profileDialogBody").textContent = t("profile.confirmHelp");
-  } else {
-    $("profileDialogTitle").textContent = t("profile.resetTitle");
-    $("profileDialogBody").textContent = t("profile.resetHelp");
+function profileRowHtml(profile) {
+  const blocks = profileGroups(profile)
+    .map((group) => group.label)
+    .join(", ");
+  const tags = profile.tags.map(comboNormalize).join(" ");
+  return `<button class="profile-row" type="button" data-profile="${escapeHtml(profile.id)}" data-name="${escapeHtml(comboNormalize(profile.name))}" data-tags="${escapeHtml(tags)}">
+    <img class="profile-icon" src="${escapeHtml(profile.icon)}" alt="">
+    <span class="profile-row-text">
+      <span class="profile-row-name">${escapeHtml(profile.name)}</span>
+      <small class="profile-row-blocks">${escapeHtml(blocks)}</small>
+    </span>
+  </button>`;
+}
+
+function profileMatches(row, query) {
+  return (
+    row.dataset.name.includes(query) ||
+    row.dataset.tags.split(" ").some((tag) => tag.includes(query))
+  );
+}
+
+function filterProfileList() {
+  const query = comboNormalize($("profileSearch").value);
+  let visible = 0;
+  for (const row of $("profileList").querySelectorAll(".profile-row")) {
+    row.hidden = query !== "" && !profileMatches(row, query);
+    if (!row.hidden) visible += 1;
   }
-  $("profileDialogBlocks").textContent = groups.map((group) => group.label).join(", ");
+  $("profileNoMatch").hidden = visible > 0;
 }
 
-function openProfileDialog(nextProfile) {
-  pendingProfile = nextProfile;
-  renderProfileCombo();
-  renderProfileDialog();
-  $("profileDialog").showModal();
+function renderProfileList() {
+  $("profileList").innerHTML = profileCatalog.map(profileRowHtml).join("");
+  $("profileList")
+    .querySelectorAll(".profile-row")
+    .forEach((row, index) => {
+      const profile = profileCatalog[index];
+      row.addEventListener("click", () => applyProfileAndClose(profile));
+      row.addEventListener("keydown", (event) => {
+        if (!["Enter", " "].includes(event.key)) return;
+        event.preventDefault();
+        applyProfileAndClose(profile);
+      });
+    });
+  filterProfileList();
 }
 
-function onProfileComboChange() {
-  const chosenId = $("profileId").value;
-  if (!chosenId) {
-    if (!appliedProfile) return;
-    openProfileDialog(null);
-    return;
-  }
-  const profile = profileCatalog.find((item) => item.id === chosenId);
-  openProfileDialog(profile);
+function openProfilePicker() {
+  $("profileSearch").value = "";
+  renderProfileList();
+  $("profilePickerDialog").showModal();
+  $("profileSearch").focus();
 }
 
-function cancelProfileDialog() {
-  if (pendingProfile === undefined) return;
-  pendingProfile = undefined;
-  $("profileDialog").close();
-  renderProfileCombo();
+function closeProfilePicker() {
+  $("profilePickerDialog").close();
 }
 
-function confirmProfileDialog() {
-  const target = pendingProfile;
-  const groups = touchedProfileGroups(target);
-  pendingProfile = undefined;
-  $("profileDialog").close();
-
+function applyProfile(profile) {
+  const groups = touchedProfileGroups(profile);
   resetFormBlocks(groups.map((group) => group.id));
-
-  if (!target) {
-    appliedProfile = null;
-    setFormNotice("", false);
-    updatePrefsPreview();
-    renderProfileCombo();
-    return;
-  }
-
-  const parsed = splitPrefsAndMacros(target.config);
+  const parsed = splitPrefsAndMacros(profile.config);
   const ignored = applyPrefEntries(parsed);
   const mismatched = importMismatches(parsed);
-  appliedProfile = target;
+  appliedProfile = profile;
   updatePrefsPreview();
-  renderProfileCombo();
 
-  const lines = [];
+  const lines = [t("profile.applied", { name: profile.name })];
   if (ignored.length) lines.push(t("import.ignored", { keys: ignored.join(", ") }));
   if (mismatched.length) lines.push(t("import.mismatch", { keys: mismatched.join(", ") }));
-  setFormNotice(lines.join(" "), lines.length > 0);
+  setFormNotice(lines.join(" "), lines.length > 1);
+}
+
+function applyProfileAndClose(profile) {
+  closeProfilePicker();
+  applyProfile(profile);
 }
 
 async function loadProfiles() {
   const { profiles } = await fetchJson("/api/profiles");
   profileCatalog = profiles;
-  renderProfileCombo();
+  $("openProfile").hidden = !profiles.length;
 }
 
 function applyUrlProfile() {
@@ -120,22 +108,18 @@ function applyUrlProfile() {
     setFormNotice(t("profile.notFound", { id: requested }), true);
     return;
   }
-  openProfileDialog(match);
+  applyProfile(match);
 }
 
 function bindProfiles() {
-  renderProfileCombo();
-  $("profileCancel").addEventListener("click", cancelProfileDialog);
-  $("profileConfirm").addEventListener("click", confirmProfileDialog);
-  $("profileDialog").addEventListener("close", cancelProfileDialog);
+  $("openProfile").addEventListener("click", openProfilePicker);
+  $("profileCancel").addEventListener("click", closeProfilePicker);
+  $("profileSearch").addEventListener("input", filterProfileList);
   document.addEventListener("keydown", (event) => {
-    if (event.key === "Escape" && pendingProfile !== undefined) {
+    if (event.key === "Escape" && $("profilePickerDialog").open) {
       event.preventDefault();
-      cancelProfileDialog();
+      closeProfilePicker();
     }
   });
-  document.addEventListener("languagechange", () => {
-    renderProfileCombo();
-    if (pendingProfile !== undefined) renderProfileDialog();
-  });
+  document.addEventListener("languagechange", renderProfileList);
 }

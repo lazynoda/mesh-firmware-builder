@@ -44,13 +44,8 @@
           <div class="import-bar">
             <p id="importNotice" class="status-line" role="status" hidden></p>
             <button id="openImport" class="btn btn-mini" type="button" data-i18n="import.open"></button>
+            <button id="openProfile" class="btn btn-mini" type="button" data-i18n="profile.open" hidden></button>
           </div>
-
-          <section id="profilePanel" class="panel">
-            <h2><span data-i18n="profile.title"></span></h2>
-            <p class="status-line" data-i18n="profile.hint"></p>
-            <div id="profileCombo" class="profile-combo-wrap"></div>
-          </section>
 
           <section class="panel">
             <h2><span data-i18n="step1.title"></span></h2>
@@ -456,14 +451,15 @@
           </div>
         </dialog>
 
-        <dialog id="profileDialog" class="import-dialog" aria-labelledby="profileDialogTitle">
-          <h2 id="profileDialogTitle"></h2>
-          <p id="profileDialogBody" class="status-line"></p>
-          <p id="profileDialogBlocks" class="status-line profile-dialog-blocks"></p>
+        <dialog id="profilePickerDialog" class="import-dialog profile-picker" aria-labelledby="profilePickerTitle">
+          <h2 id="profilePickerTitle" data-i18n="profile.pickerTitle"></h2>
+          <p class="status-line" data-i18n="profile.pickerHint"></p>
+          <input id="profileSearch" type="text" autocomplete="off" data-i18n-placeholder="profile.search">
+          <div id="profileList" class="profile-list"></div>
+          <p id="profileNoMatch" class="status-line" data-i18n="profile.noMatch" hidden></p>
           <div class="import-actions">
             <span class="import-actions-right">
               <button id="profileCancel" class="btn" type="button" data-i18n="profile.cancel"></button>
-              <button id="profileConfirm" class="btn btn-primary" type="button" data-i18n="profile.confirm"></button>
             </span>
           </div>
         </dialog>

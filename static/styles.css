@@ -859,22 +859,6 @@ input[type="checkbox"] {
   color: var(--text);
 }
 
-.combo-icon {
-  height: 32px;
-  width: auto;
-  flex-shrink: 0;
-  border-radius: 3px;
-  display: block;
-}
-
-.profile-combo-wrap {
-  margin-top: 12px;
-}
-
-.profile-dialog-blocks {
-  color: var(--accent);
-}
-
 .combo-list li:hover,
 .combo-list li[aria-selected="true"] {
   background: rgba(94, 234, 212, 0.12);
@@ -978,6 +962,72 @@ input[type="checkbox"] {
 .import-actions-right {
   display: flex;
   gap: 10px;
+}
+
+/* Mesh profile popup */
+.profile-picker #profileSearch {
+  margin-top: 14px;
+}
+
+.profile-list {
+  margin-top: 12px;
+  display: grid;
+  gap: 8px;
+  max-height: 360px;
+  overflow-y: auto;
+}
+
+.profile-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--panel2);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s, color 0.15s, background 0.15s, box-shadow 0.15s;
+}
+
+.profile-row:hover {
+  border-color: var(--accent);
+  background: rgba(94, 234, 212, 0.12);
+}
+
+.profile-row:focus-visible {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px rgba(94, 234, 212, 0.2);
+}
+
+.profile-icon {
+  max-width: 96px;
+  max-height: 64px;
+  width: auto;
+  height: auto;
+  flex-shrink: 0;
+  display: block;
+  border-radius: 3px;
+}
+
+.profile-row-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.profile-row-name {
+  font-family: var(--mono);
+  font-size: 0.8rem;
+}
+
+.profile-row-blocks {
+  font-size: 0.7rem;
+  color: var(--muted);
 }
 
 /* JSON preview */

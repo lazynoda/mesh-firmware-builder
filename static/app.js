@@ -1944,7 +1944,7 @@ function bindEvents() {
     renderExtraPrefs();
   });
   document.querySelectorAll("input, select").forEach((input) => {
-    if (input.closest("#channelRows") || input.closest("#extraRows") || input.closest("#profileCombo")) return;
+    if (input.closest("#channelRows") || input.closest("#extraRows") || input.closest("#profilePickerDialog")) return;
     if (input.classList.contains("combo-input")) return;
     input.addEventListener("input", updatePrefsPreview);
     input.addEventListener("change", updatePrefsPreview);

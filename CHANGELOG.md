@@ -11,9 +11,11 @@ All notable changes to this project are documented here. The format follows
 - Regional mesh profiles (`profiles/<id>.json` + `profiles/<id>.png`), served at
   `GET /api/profiles` and `GET /profiles/<id>.png`, validated by
   `python -m meshtastic_builder validate-profiles` and a dedicated `Profiles` CI
-  job, with a searchable picker, per-block reset confirmation dialog,
-  `/?profile=<id>` deep link, and the initial **España SFN** (`espana-sfn`)
-  profile (Refs [#10](https://github.com/lazynoda/mesh-firmware-builder/issues/10)).
+  job, with an "Elegir perfil" / "Choose profile" button that opens a searchable
+  popup (PNG icons up to 96x64, English profile ids), immediate apply with
+  per-block reset and no second step, a `/?profile=<id>` link that
+  applies directly, and the initial **España SFN** (`spain-sfn`) profile
+  (Refs [#10](https://github.com/lazynoda/mesh-firmware-builder/issues/10)).
 
 ## [1.11.0] - 2026-12-18
 

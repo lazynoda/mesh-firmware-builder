@@ -33,8 +33,9 @@ MAX_PROFILE_NAME_LEN = 40
 MAX_PROFILE_TAGS = 10
 MAX_PROFILE_TAG_LEN = 30
 MAX_ICON_BYTES = 16 * 1024
+MAX_ICON_WIDTH = 96
+MAX_ICON_HEIGHT = 64
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
-ALLOWED_ICON_SIZES = frozenset({(64, 64), (128, 64)})
 REQUIRED_PROFILE_FIELDS = frozenset({"name", "tags", "config"})
 CHANNEL_PSK_RE = re.compile(r"^USERPREFS_CHANNEL_[0-7]_PSK$")
 ADMIN_KEY_RE = re.compile(r"^USERPREFS_USE_ADMIN_KEY_[0-2]$")
@@ -94,8 +95,8 @@ def validate_icon_bytes(data: bytes) -> str | None:
     if chunk_type != b"IHDR" or ihdr_len != 13:
         return "PNG missing valid IHDR chunk"
     width, height = struct.unpack(">II", data[16:24])
-    if (width, height) not in ALLOWED_ICON_SIZES:
-        return f"icon dimensions {width}x{height} must be 64x64 or 128x64"
+    if not (1 <= width <= MAX_ICON_WIDTH and 1 <= height <= MAX_ICON_HEIGHT):
+        return f"icon dimensions {width}x{height} must fit within 96x64 (width 1-96, height 1-64)"
     return None
 
 

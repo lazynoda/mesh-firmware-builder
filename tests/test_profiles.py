@@ -120,7 +120,7 @@ class ProfileValidationTests(unittest.TestCase):
         self.assertEqual(ProfileIssue("a.json", "USERPREFS_X", "bad").format(), "a.json: USERPREFS_X: bad")
 
     def test_profile_id_regex_and_length(self):
-        for good in ("espana-sfn", "a", "mesh-1-2", "a" * 40):
+        for good in ("spain-sfn", "a", "mesh-1-2", "a" * 40):
             self.assertTrue(is_valid_profile_id(good), good)
         for bad in ("", "-a", "a-", "a--b", "Espana", "a_b", "../x", "a/b", "a" * 41):
             self.assertFalse(is_valid_profile_id(bad), bad)
@@ -153,11 +153,17 @@ class ProfileValidationTests(unittest.TestCase):
         ):
             self.assertNotIn(optional, always)
 
-    def test_icon_validation_accepts_64x64_and_128x64_and_rejects_bad_icons(self):
+    def test_icon_box_96x64_accepts_inside_and_rejects_outside_and_bad_icons(self):
+        # Inside the 96x64 box: 96x64, 64x64 and the smallest 1x1 are all accepted.
+        self.assertIsNone(validate_icon_bytes(make_png(96, 64)))
         self.assertIsNone(validate_icon_bytes(make_png(64, 64)))
-        self.assertIsNone(validate_icon_bytes(make_png(128, 64)))
-        self.assertIn("64x65", validate_icon_bytes(make_png(64, 65)) or "")
-        self.assertIn("129x64", validate_icon_bytes(make_png(129, 64)) or "")
+        self.assertIsNone(validate_icon_bytes(make_png(1, 1)))
+        # Outside the box: width over 96, height over 64, or wider than the old formats.
+        for width, height in ((97, 64), (96, 65), (128, 64)):
+            with self.subTest(width=width, height=height):
+                error = validate_icon_bytes(make_png(width, height))
+                self.assertIn(f"{width}x{height}", error or "")
+                self.assertIn("96x64", error or "")
         # JPEG renamed to .png, SVG, truncated bytes, bad IHDR chunk, and 16 KB + 1 byte.
         jpeg_bytes = b"\xff\xd8\xff\xe0" + b"\x00" * 60
         self.assertEqual(validate_icon_bytes(jpeg_bytes), "icon is not a valid PNG")
@@ -167,9 +173,21 @@ class ProfileValidationTests(unittest.TestCase):
         self.assertEqual(validate_icon_bytes(bad_ihdr), "PNG missing valid IHDR chunk")
         bad_ihdr_len = b"\x89PNG\r\n\x1a\n" + struct.pack(">I4s", 10, b"IHDR") + b"\x00" * 20
         self.assertEqual(validate_icon_bytes(bad_ihdr_len), "PNG missing valid IHDR chunk")
-        oversized = make_png(64, 64) + b"\x00" * (MAX_ICON_BYTES + 1 - len(make_png(64, 64)))
+        oversized = make_png(96, 64) + b"\x00" * (MAX_ICON_BYTES + 1 - len(make_png(96, 64)))
         self.assertEqual(len(oversized), MAX_ICON_BYTES + 1)
         self.assertIn("exceeds", validate_icon_bytes(oversized) or "")
+
+    def test_spain_sfn_profile_renamed_and_ships_96x64_icon(self):
+        profiles = {profile["id"]: profile for profile in load_profiles(ROOT)}
+        self.assertEqual(sorted(profiles), ["spain-sfn"])
+        profile = profiles["spain-sfn"]
+        self.assertEqual(profile["name"], "España SFN")
+        self.assertEqual(profile["tags"], ["España", "Spain", "SFNarrow", "EU_868", "meshtastic.es"])
+        self.assertEqual(profile["icon"], "/profiles/spain-sfn.png")
+        icon = (ROOT / "profiles" / "spain-sfn.png").read_bytes()
+        self.assertIsNone(validate_icon_bytes(icon))
+        width, height = struct.unpack(">II", icon[16:24])
+        self.assertEqual((width, height), (96, 64))
 
     def test_missing_templates_or_missing_and_empty_profiles_dir(self):
         with tempfile.TemporaryDirectory() as tmp_name:
@@ -220,10 +238,10 @@ class ProfileValidationTests(unittest.TestCase):
     def test_schema_fields_null_rules_and_value_rule_families(self):
         with tempfile.TemporaryDirectory() as tmp_name:
             root = make_sandbox(Path(tmp_name))
+            png96 = make_png(96, 64)
             png64 = make_png(64, 64)
-            png128 = make_png(128, 64)
 
-            # Good profiles with 64x64, 128x64, optional nulls, channel 4 key, GPS floats/ints and 32-byte admin key.
+            # Good profiles with 64x64, 96x64, optional nulls, channel 4 key, GPS floats/ints and 32-byte admin key.
             admin_bytes = "{ " + ", ".join(f"0x{i:02x}" for i in range(1, 33)) + " }"
             good = valid_profile_dict("Good 64")
             good["config"].update(
@@ -237,7 +255,7 @@ class ProfileValidationTests(unittest.TestCase):
                 }
             )
             write_profile(root, "good-64", good, png64)
-            write_profile(root, "good-128", valid_profile_dict("Good 128"), png128)
+            write_profile(root, "good-96", valid_profile_dict("Good 96"), png96)
             self.assertEqual(validate_profiles(root), [])
 
             # Invalid JSON, non-object JSON, empty object (missing all 3 fields), and unknown field.
@@ -458,7 +476,7 @@ class ProfileServerAndRuntimeTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp_name:
             # Also test without tests/fixtures/frontend (as in the Docker image where tests/ is .dockerignored).
             root = make_sandbox(Path(tmp_name), include_templates=False)
-            png = make_png(128, 64)
+            png = make_png(96, 64)
             write_profile(root, "zeta-mesh", valid_profile_dict("zeta mesh"), png)
             write_profile(root, "alpha-mesh", valid_profile_dict("Alpha Mesh"), png)
             broken = valid_profile_dict("Broken")
@@ -490,13 +508,13 @@ class ProfileServerAndRuntimeTests(unittest.TestCase):
             self.assertEqual(head_api.status, HTTPStatus.METHOD_NOT_ALLOWED)
 
     def test_icon_route_serves_png_supports_head_404s_unknown_and_blocks_traversal_before_fs(self):
-        get_ok = FakeHttpHandler(ROOT).request("GET", "/profiles/espana-sfn.png")
+        get_ok = FakeHttpHandler(ROOT).request("GET", "/profiles/spain-sfn.png")
         self.assertEqual(get_ok.status, HTTPStatus.OK)
         self.assertEqual(get_ok.headers_sent["Content-Type"], "image/png")
-        expected_bytes = (ROOT / "profiles" / "espana-sfn.png").read_bytes()
+        expected_bytes = (ROOT / "profiles" / "spain-sfn.png").read_bytes()
         self.assertEqual(get_ok.wfile.getvalue(), expected_bytes)
 
-        head_ok = FakeHttpHandler(ROOT).request("HEAD", "/profiles/espana-sfn.png")
+        head_ok = FakeHttpHandler(ROOT).request("HEAD", "/profiles/spain-sfn.png")
         self.assertEqual(head_ok.status, HTTPStatus.OK)
         self.assertEqual(head_ok.headers_sent["Content-Type"], "image/png")
         self.assertEqual(int(head_ok.headers_sent["Content-Length"]), len(expected_bytes))
@@ -523,7 +541,7 @@ class ProfileServerAndRuntimeTests(unittest.TestCase):
             "/profiles/../../etc/passwd.png",
             "/profiles/..%2f..%2fetc%2fpasswd.png",
             "/profiles/Bad_Upper.png",
-            "/profiles/espana-sfn.svg",
+            "/profiles/spain-sfn.svg",
             "/profiles/.png",
         )
         with mock.patch.object(Path, "is_file", side_effect=AssertionError("filesystem accessed before regex check")):

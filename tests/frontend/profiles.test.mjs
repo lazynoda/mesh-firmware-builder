@@ -4,7 +4,7 @@
 
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { copyFileSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
@@ -21,6 +21,7 @@ const API = JSON.parse(readFileSync(join(FIXTURES, "api.json"), "utf8"));
 const FIXTURE_PROFILES_DIR = join(FIXTURES, "profiles");
 // Created in before(), removed in after(): a temp dir, so the suite runs on a clean CI checkout.
 let COMBINED_PROFILES_DIR = null;
+let EMPTY_PROFILES_DIR = null;
 
 // Every firmware fixture template listed in tests/fixtures/frontend/api.json.
 const ALL_TEMPLATE_CASES = Object.keys(API.templates).map((key) => {
@@ -28,27 +29,39 @@ const ALL_TEMPLATE_CASES = Object.keys(API.templates).map((key) => {
   return { firmware, tag };
 });
 
-function pickProfileOption(page, value) {
-  const root = page.document.querySelector("#profileCombo .combo");
-  const input = root.querySelector(".combo-input");
-  page.fire(input, "focusin");
-  const item = root.querySelector(`.combo-list li[data-value="${value}"]`);
-  assert.ok(item, `missing profile option "${value}"`);
-  item.click();
+function profileRows(page) {
+  return Array.from(page.document.querySelectorAll("#profileList .profile-row"), (row) => ({
+    id: row.dataset.profile,
+    tagName: row.tagName,
+    type: row.getAttribute("type"),
+    name: row.querySelector(".profile-row-name").textContent.trim(),
+    blocks: row.querySelector(".profile-row-blocks").textContent.trim(),
+    icon: row.querySelector("img.profile-icon")?.getAttribute("src") ?? null,
+    alt: row.querySelector("img.profile-icon")?.getAttribute("alt") ?? null,
+  }));
 }
 
-function searchProfileCombo(page, query) {
-  const root = page.document.querySelector("#profileCombo .combo");
-  const input = root.querySelector(".combo-input");
-  page.fire(input, "focusin");
+function visibleProfileIds(page) {
+  return Array.from(page.document.querySelectorAll("#profileList .profile-row:not([hidden])"), (row) => row.dataset.profile);
+}
+
+function openProfilePopup(page) {
+  page.$("openProfile").click();
+  assert.equal(page.$("profilePickerDialog").open, true);
+}
+
+function clickProfile(page, id) {
+  if (!page.$("profilePickerDialog").open) openProfilePopup(page);
+  const row = page.document.querySelector(`#profileList .profile-row[data-profile="${id}"]`);
+  assert.ok(row, `missing profile row "${id}"`);
+  row.click();
+}
+
+function searchProfiles(page, query) {
+  const input = page.$("profileSearch");
   input.value = query;
   page.fire(input, "input");
-  return Array.from(root.querySelectorAll(".combo-list li:not([hidden])"), (li) => ({
-    value: li.dataset.value,
-    label: li.textContent.trim(),
-    icon: li.querySelector("img.combo-icon")?.getAttribute("src") ?? null,
-    alt: li.querySelector("img.combo-icon")?.getAttribute("alt") ?? null,
-  }));
+  return visibleProfileIds(page);
 }
 
 function serverRoundTrip(payloads) {
@@ -128,7 +141,9 @@ function blockState(page, blockId) {
 
 before(() => {
   COMBINED_PROFILES_DIR = mkdtempSync(join(tmpdir(), "mfb-profiles-"));
-  copyFileSync(join(ROOT, "profiles", "espana-sfn.json"), join(COMBINED_PROFILES_DIR, "espana-sfn.json"));
+  EMPTY_PROFILES_DIR = join(COMBINED_PROFILES_DIR, "empty");
+  mkdirSync(EMPTY_PROFILES_DIR);
+  copyFileSync(join(ROOT, "profiles", "spain-sfn.json"), join(COMBINED_PROFILES_DIR, "spain-sfn.json"));
   copyFileSync(join(FIXTURE_PROFILES_DIR, "us-preset.json"), join(COMBINED_PROFILES_DIR, "us-preset.json"));
   copyFileSync(join(FIXTURE_PROFILES_DIR, "canary-nulls.json"), join(COMBINED_PROFILES_DIR, "canary-nulls.json"));
 });
@@ -138,21 +153,129 @@ after(() => {
 });
 
 describe("mesh profiles", () => {
-  test("every profile in profiles/ across every firmware fixture template produces the profile's values", async () => {
+  test("R1: profile button sits next to Import userPrefs", async () => {
+    const page = await openBuilder({ lang: "es" });
+    const importButton = page.$("openImport");
+    const profileButton = page.$("openProfile");
+    assert.ok(profileButton.closest(".import-bar"));
+    assert.equal(importButton.nextElementSibling, profileButton);
+    assert.equal(profileButton.tagName, "BUTTON");
+    assert.equal(profileButton.getAttribute("type"), "button");
+    assert.equal(profileButton.className, "btn btn-mini");
+    assert.equal(profileButton.hidden, false);
+    assert.equal(profileButton.textContent, "Elegir perfil");
+    page.global('setLang("en")');
+    assert.equal(profileButton.textContent, "Choose profile");
+
+    assert.equal(page.$("profilePanel"), null);
+    assert.equal(page.$("profileCombo"), null);
+    assert.equal(page.$("profileDialog"), null);
+  });
+
+  test("R1: profile button is hidden with an empty catalog", async () => {
+    const empty = await openBuilder({ profilesDir: EMPTY_PROFILES_DIR });
+    assert.equal(empty.$("openProfile").hidden, true);
+  });
+
+  test("R2: popup opens with focus in the search box", async () => {
+    const page = await openBuilder({ profilesDir: COMBINED_PROFILES_DIR, lang: "es" });
+    openProfilePopup(page);
+
+    assert.equal(page.document.activeElement, page.$("profileSearch"));
+    assert.equal(page.$("profilePickerTitle").textContent, "Elegir perfil de malla");
+    assert.equal(
+      page.$("profilePickerDialog").querySelector("p").textContent,
+      "Al elegir un perfil se rellenan sus ajustes; las secciones que toca vuelven antes a sus valores por defecto.",
+    );
+    assert.equal(page.$("profileCancel").textContent, "Cancelar");
+
+    page.global('setLang("en")');
+    assert.equal(page.$("profilePickerTitle").textContent, "Choose a mesh profile");
+    assert.equal(
+      page.$("profilePickerDialog").querySelector("p").textContent,
+      "Choosing a profile fills in its settings; the sections it touches go back to their defaults first.",
+    );
+    assert.equal(page.$("profileCancel").textContent, "Cancel");
+  });
+
+  test("R2: each row shows icon and name, name identical in ES and EN", async () => {
+    const page = await openBuilder({ profilesDir: COMBINED_PROFILES_DIR, lang: "es" });
+    openProfilePopup(page);
+
+    const expectedIds = readProfilesDir(COMBINED_PROFILES_DIR)
+      .sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()) || a.id.localeCompare(b.id))
+      .map((profile) => profile.id);
+    const esRows = profileRows(page);
+    assert.deepEqual(
+      esRows.map((row) => row.id),
+      expectedIds,
+    );
+    assert.deepEqual(esRows.map((row) => row.id), ["spain-sfn", "canary-nulls", "us-preset"]);
+
+    const spain = esRows.find((row) => row.id === "spain-sfn");
+    assert.equal(spain.tagName, "BUTTON");
+    assert.equal(spain.type, "button");
+    assert.equal(spain.name, "España SFN");
+    assert.equal(spain.icon, "/profiles/spain-sfn.png");
+    assert.equal(spain.alt, "");
+    assert.equal(spain.blocks, "Radio LoRa, Canales, MQTT");
+
+    page.global('setLang("en")');
+    const enRows = profileRows(page);
+    assert.deepEqual(
+      enRows.map((row) => row.name),
+      esRows.map((row) => row.name),
+    );
+    const spainEn = enRows.find((row) => row.id === "spain-sfn");
+    assert.equal(spainEn.name, "España SFN");
+    assert.equal(spainEn.blocks, "LoRa radio, Channels, MQTT");
+  });
+
+  test("R2: search by tag and by name", async () => {
+    const page = await openBuilder({ profilesDir: COMBINED_PROFILES_DIR, lang: "es" });
+    openProfilePopup(page);
+
+    for (const query of ["spain", "sfnarrow", "meshtastic.es"]) {
+      assert.deepEqual(searchProfiles(page, query), ["spain-sfn"], query);
+    }
+    // The full name matches the normalised name, not any tag.
+    assert.deepEqual(searchProfiles(page, "España SFN"), ["spain-sfn"]);
+  });
+
+  test("R2: no-match message", async () => {
+    const page = await openBuilder({ profilesDir: COMBINED_PROFILES_DIR, lang: "es" });
+    openProfilePopup(page);
+    const before = page.previewText();
+
+    assert.deepEqual(searchProfiles(page, "zzznoprofile"), []);
+    assert.equal(page.$("profileNoMatch").hidden, false);
+    assert.equal(page.$("profileNoMatch").textContent, "Ningún perfil coincide.");
+    assert.equal(page.previewText(), before);
+
+    page.global('setLang("en")');
+    assert.equal(page.$("profileNoMatch").textContent, "No profile matches.");
+
+    assert.equal(searchProfiles(page, "").length, 3);
+    assert.equal(page.$("profileNoMatch").hidden, true);
+  });
+
+  test("R2: clicking a row applies, closes and shows the applied notice on every fixture template (or the unsupported-key notice)", async () => {
     const profiles = readProfilesDir(join(ROOT, "profiles"));
-    assert.ok(profiles.length >= 1, "expected at least espana-sfn in profiles/");
+    assert.ok(profiles.length >= 1, "expected at least spain-sfn in profiles/");
 
     for (const profile of profiles) {
       for (const { firmware, tag } of ALL_TEMPLATE_CASES) {
         const page = await openBuilder({ firmware, tag });
-        pickProfileOption(page, profile.id);
-        assert.equal(page.$("profileDialog").open, true);
-        page.$("profileConfirm").click();
-        assert.equal(page.$("profileDialog").open, false);
+        clickProfile(page, profile.id);
+        assert.equal(page.$("profilePickerDialog").open, false);
         assert.equal(page.statusError(), null);
 
         const prefs = page.prefs();
         const noticeText = page.$("importNotice").hidden ? "" : page.$("importNotice").textContent;
+        assert.ok(
+          noticeText.startsWith(`Perfil aplicado: ${profile.name}.`),
+          `${profile.id} on ${firmware}@${tag}: ${noticeText}`,
+        );
         const spec = page.global("state.buildOptions");
         const templateKeys = page.global("state.templateKeys");
 
@@ -180,14 +303,12 @@ describe("mesh profiles", () => {
     }
   });
 
-  test("applying profile A then profile B leaves nothing of A in the blocks either touches, and supports null and unsupported-key notices", async () => {
+  test("R2: profile A then B leaves nothing of A in the blocks either touches, and supports null and unsupported-key notices", async () => {
     const page = await openBuilder({ profilesDir: COMBINED_PROFILES_DIR });
     const freshDefaults = page.prefs();
 
     // Apply profile A (España SFN: manual LoRa, 1 channel SFNarrow precision 0, MQTT enabled + root topic).
-    pickProfileOption(page, "espana-sfn");
-    assert.equal(page.$("profileDialogBlocks").textContent, "Radio LoRa, Canales, MQTT");
-    page.$("profileConfirm").click();
+    clickProfile(page, "spain-sfn");
     const afterA = page.prefs();
     assert.equal(afterA.USERPREFS_MQTT_ENABLED, "1");
     assert.equal(afterA.USERPREFS_MQTT_ROOT_TOPIC, "msh/EU_868");
@@ -196,13 +317,7 @@ describe("mesh profiles", () => {
     assert.equal(afterA.USERPREFS_CHANNEL_0_PRECISION, "0");
 
     // Now pick profile B (US MediumFast: preset LoRa, TX power 20, 2 channels, Fixed GPS, extra key, NO MQTT keys).
-    // Dialog lists the union of A's blocks and B's blocks.
-    pickProfileOption(page, "us-preset");
-    assert.equal(
-      page.$("profileDialogBlocks").textContent,
-      "Radio LoRa, Canales, MQTT, Posicion y GPS, Otros valores de configuracion",
-    );
-    page.$("profileConfirm").click();
+    clickProfile(page, "us-preset");
 
     const afterB = page.prefs();
     // Nothing of A remains in MQTT (A touched MQTT, B did not -> reset to fresh page load):
@@ -226,8 +341,7 @@ describe("mesh profiles", () => {
     assert.equal(afterB.USERPREFS_LORA_TX_DISABLED, "1");
 
     // Apply A again on top of B -> B's Fixed GPS, extra key, TX power and 2nd channel are gone!
-    pickProfileOption(page, "espana-sfn");
-    page.$("profileConfirm").click();
+    clickProfile(page, "spain-sfn");
     const backToA = page.prefs();
     assert.equal("USERPREFS_FIXED_GPS" in backToA, false);
     assert.equal("USERPREFS_FIXED_GPS_LAT" in backToA, false);
@@ -239,8 +353,7 @@ describe("mesh profiles", () => {
     // Profile with null values makes optional defaults absent from the preview,
     // and on 2.7.26 reports both unsupported template keys and 2.8-only enums in the notice.
     await page.selectFirmware("meshtastic", "v2.7.26.54e0d8d");
-    pickProfileOption(page, "canary-nulls");
-    page.$("profileConfirm").click();
+    clickProfile(page, "canary-nulls");
     const on27 = page.prefs();
     assert.equal(on27.USERPREFS_TZ_STRING, "WET0WEST,M3.5.0/1,M10.5.0");
     assert.equal("USERPREFS_MQTT_ADDRESS" in on27, false);
@@ -249,11 +362,12 @@ describe("mesh profiles", () => {
     assert.equal("USERPREFS_CHANNEL_0_PSK" in on27, false);
     assert.equal(page.$("importNotice").hidden, false);
     assert.equal(page.$("importNotice").classList.contains("status-warn"), true);
+    assert.match(page.$("importNotice").textContent, /^Perfil aplicado: ITU 70cm Quiet Test\./);
     assert.match(page.$("importNotice").textContent, /LORACONFIG_TX_POWER/);
     assert.match(page.$("importNotice").textContent, /CONFIG_LORA_REGION/);
   });
 
-  test("edits outside the touched blocks (node names, behaviour, WiFi) survive applying a profile", async () => {
+  test("R2: edits outside the touched blocks survive (node names, behaviour, WiFi)", async () => {
     const page = await openBuilder({ device: "heltec-v4" });
     page
       .set("longName", "Nodo Superviviente")
@@ -265,8 +379,7 @@ describe("mesh profiles", () => {
       .set("wifiSsid", "RedAzotea")
       .set("wifiPsk", "clave-azotea-99");
 
-    pickProfileOption(page, "espana-sfn");
-    page.$("profileConfirm").click();
+    clickProfile(page, "spain-sfn");
 
     const prefs = page.prefs();
     assert.equal(prefs.USERPREFS_CONFIG_OWNER_LONG_NAME, "Nodo Superviviente");
@@ -284,186 +397,110 @@ describe("mesh profiles", () => {
     // Changing firmware/version/board later keeps the profile's values as user edits.
     await page.selectFirmware("jentastic", "v2.8.301");
     await page.selectDevice("t-deck");
-    assert.equal(page.$("profileId").value, "espana-sfn");
     assert.equal(page.prefs().USERPREFS_MQTT_ENABLED, "1");
     assert.equal(page.prefs().USERPREFS_CHANNEL_0_PRECISION, "0");
   });
 
-  test("Cancel, Escape and closing the dialog leave the preview byte-identical and restore the picker", async () => {
+  test("R2: Cancel and Escape leave the preview byte-identical (closing the dialog too)", async () => {
     const page = await openBuilder();
     page.set("longName", "Intacto").set("shortName", "INT");
     const before = page.previewText();
 
-    // Cancel button from initial "Ninguno" state:
-    pickProfileOption(page, "espana-sfn");
-    assert.equal(page.$("profileDialog").open, true);
-    assert.equal(page.$("profileId").value, "espana-sfn");
+    // Escape when the dialog is closed is a no-op.
+    page.document.dispatchEvent(
+      new page.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+    );
+    assert.equal(page.$("profilePickerDialog").open, false);
+    assert.equal(page.previewText(), before);
+
+    // Cancel button:
+    openProfilePopup(page);
     page.$("profileCancel").click();
-    assert.equal(page.$("profileDialog").open, false);
-    assert.equal(page.$("profileId").value, "");
-    assert.equal(page.document.querySelector("#profileCombo .combo-input").value, "Ninguno");
+    assert.equal(page.$("profilePickerDialog").open, false);
     assert.equal(page.previewText(), before);
 
-    // Escape key while dialog is open:
-    pickProfileOption(page, "espana-sfn");
-    assert.equal(page.$("profileDialog").open, true);
-    // Non-Escape key leaves dialog open:
+    // Escape key while dialog is open, and a non-Escape key leaves it open:
+    openProfilePopup(page);
     page.document.dispatchEvent(new page.window.KeyboardEvent("keydown", { key: "a", bubbles: true }));
-    assert.equal(page.$("profileDialog").open, true);
+    assert.equal(page.$("profilePickerDialog").open, true);
     page.document.dispatchEvent(
       new page.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
     );
-    assert.equal(page.$("profileDialog").open, false);
-    assert.equal(page.$("profileId").value, "");
+    assert.equal(page.$("profilePickerDialog").open, false);
     assert.equal(page.previewText(), before);
 
-    // Apply España SFN, then open "Ninguno" dialog and close via native dialog "close" event:
-    pickProfileOption(page, "espana-sfn");
-    page.$("profileConfirm").click();
-    const appliedPreview = page.previewText();
-    assert.equal(page.$("profileId").value, "espana-sfn");
+    // Closing the native dialog (its close event) also changes nothing:
+    openProfilePopup(page);
+    page.$("profilePickerDialog").close();
+    page.fire(page.$("profilePickerDialog"), "close");
+    assert.equal(page.$("profilePickerDialog").open, false);
+    assert.equal(page.previewText(), before);
 
-    pickProfileOption(page, "");
-    assert.equal(page.$("profileDialog").open, true);
-    assert.equal(page.$("profileId").value, "");
-    // Switch language while the reset dialog is open:
-    page.global('setLang("en")');
-    assert.equal(page.$("profileDialogTitle").textContent, "Clear mesh profile");
-    assert.equal(page.$("profileDialogBlocks").textContent, "LoRa radio, Channels, MQTT");
-    page.global('setLang("es")');
-    page.fire(page.$("profileDialog"), "close");
-    assert.equal(page.$("profileId").value, "espana-sfn");
-    assert.equal(page.document.querySelector("#profileCombo .combo-input").value, "España SFN");
-    assert.equal(page.previewText(), appliedPreview);
-
-    // Duplicate "close" and Escape when nothing is pending are safe no-ops:
-    page.fire(page.$("profileDialog"), "close");
-    page.document.dispatchEvent(
-      new page.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
-    );
-    assert.equal(page.$("profileId").value, "espana-sfn");
-    assert.equal(page.previewText(), appliedPreview);
+    // Filtering the list never touches the form either:
+    openProfilePopup(page);
+    searchProfiles(page, "spain");
+    page.$("profileCancel").click();
+    assert.equal(page.previewText(), before);
   });
 
-  test('"Ninguno" with nothing applied opens no dialog; after a profile, it resets only that profile\'s blocks', async () => {
-    const page = await openBuilder({ device: "heltec-v4" });
-    page.set("longName", "Nodo Reset").set("shortName", "RST").set("wifiSsid", "CasaWifi");
-    const baseline = page.previewText();
-
-    // Picking "Ninguno" when nothing is applied opens no dialog and touches nothing:
-    pickProfileOption(page, "");
-    assert.equal(page.$("profileDialog").open, false);
-    assert.equal(page.previewText(), baseline);
-
-    // Apply España SFN:
-    pickProfileOption(page, "espana-sfn");
-    page.$("profileConfirm").click();
-    assert.notEqual(page.previewText(), baseline);
-    assert.equal(page.prefs().USERPREFS_MQTT_ENABLED, "1");
-
-    // Pick "Ninguno" after applying España SFN -> dialog opens, confirm resets blocks:
-    pickProfileOption(page, "");
-    assert.equal(page.$("profileDialog").open, true);
-    assert.equal(page.$("profileDialogBlocks").textContent, "Radio LoRa, Canales, MQTT");
-    page.$("profileConfirm").click();
-    assert.equal(page.$("profileDialog").open, false);
-    assert.equal(page.$("profileId").value, "");
-    assert.equal(page.previewText(), baseline);
-
-    // Now the applied profile is forgotten: picking "Ninguno" again opens no dialog:
-    pickProfileOption(page, "");
-    assert.equal(page.$("profileDialog").open, false);
+  test("R3: /?profile=spain-sfn applies with no dialog", async () => {
+    const direct = await openBuilder({ url: "http://builder.test/?profile=spain-sfn" });
+    assert.equal(direct.$("profilePickerDialog").open, false);
+    assert.equal(direct.prefs().USERPREFS_MQTT_ENABLED, "1");
+    assert.equal(direct.prefs().USERPREFS_CHANNEL_0_PRECISION, "0");
+    assert.equal(direct.$("importNotice").hidden, false);
+    assert.equal(direct.$("importNotice").textContent, "Perfil aplicado: España SFN.");
+    assert.equal(direct.window.location.href, "http://builder.test/?profile=spain-sfn");
   });
 
-  test("/?profile=espana-sfn preselects and asks; /?profile=nope shows the notice; manual pick keeps URL", async () => {
-    const preselected = await openBuilder({ url: "http://builder.test/?profile=espana-sfn" });
-    assert.equal(preselected.$("profileId").value, "espana-sfn");
-    assert.equal(preselected.document.querySelector("#profileCombo .combo-input").value, "España SFN");
-    assert.equal(preselected.$("profileDialog").open, true);
-    // Switch language while apply dialog is open:
-    preselected.global('setLang("en")');
-    assert.equal(preselected.$("profileDialogTitle").textContent, "Apply profile: España SFN");
-    assert.equal(preselected.$("profileDialogBlocks").textContent, "LoRa radio, Channels, MQTT");
-    preselected.$("profileConfirm").click();
-    assert.equal(preselected.prefs().USERPREFS_MQTT_ENABLED, "1");
-    assert.equal(preselected.prefs().USERPREFS_CHANNEL_0_PRECISION, "0");
-
+  test("R3: /?profile=nope shows the notice", async () => {
     const missingEs = await openBuilder({ url: "http://builder.test/?profile=nope", lang: "es" });
-    assert.equal(missingEs.$("profileId").value, "");
-    assert.equal(missingEs.document.querySelector("#profileCombo .combo-input").value, "Ninguno");
-    assert.equal(missingEs.$("profileDialog").open, false);
+    assert.equal(missingEs.$("profilePickerDialog").open, false);
     assert.equal(missingEs.$("importNotice").hidden, false);
     assert.equal(missingEs.$("importNotice").textContent, "No existe el perfil nope.");
+    assert.equal(missingEs.window.location.href, "http://builder.test/?profile=nope");
 
     const missingEn = await openBuilder({ url: "http://builder.test/?profile=nope", lang: "en" });
-    assert.equal(missingEn.$("profileId").value, "");
-    assert.equal(missingEn.document.querySelector("#profileCombo .combo-input").value, "None");
+    assert.equal(missingEn.$("profilePickerDialog").open, false);
     assert.equal(missingEn.$("importNotice").textContent, "There is no profile nope.");
+    assert.equal(missingEn.window.location.href, "http://builder.test/?profile=nope");
+  });
 
+  test("R3: choosing a profile by hand keeps the URL", async () => {
     const manual = await openBuilder({ url: "http://builder.test/" });
-    pickProfileOption(manual, "espana-sfn");
-    manual.$("profileConfirm").click();
+    clickProfile(manual, "spain-sfn");
+    assert.equal(manual.$("profilePickerDialog").open, false);
     assert.equal(manual.window.location.href, "http://builder.test/");
   });
 
-  test('search by tag ("spain", "sfnarrow") finds España SFN; "Ninguno"/"None" is first and selected; profile name is never translated', async () => {
-    const page = await openBuilder({ lang: "es" });
-    const panel = page.$("profilePanel");
-    assert.equal(panel.querySelector("h2").textContent.trim(), "Perfil de malla");
-    // Profile panel sits before "Firmware and device":
-    assert.equal(panel.nextElementSibling.querySelector("[data-i18n='step1.title']") !== null, true);
+  test("R2: Enter on a focused row applies (Space too)", async () => {
+    const page = await openBuilder({ profilesDir: COMBINED_PROFILES_DIR });
+    openProfilePopup(page);
+    const row = page.document.querySelector('#profileList .profile-row[data-profile="spain-sfn"]');
+    row.focus();
+    assert.equal(page.document.activeElement, row);
 
-    const esItems = Array.from(page.document.querySelectorAll("#profileCombo .combo-list li"), (li) => ({
-      value: li.dataset.value,
-      label: li.textContent.trim(),
-      selected: li.getAttribute("aria-selected"),
-      hasIcon: Boolean(li.querySelector("img.combo-icon")),
-    }));
-    assert.equal(esItems[0].value, "");
-    assert.equal(esItems[0].label, "Ninguno");
-    assert.equal(esItems[0].selected, "true");
-    assert.equal(esItems[0].hasIcon, false);
-    assert.equal(page.$("profileId").value, "");
-    assert.equal(page.document.querySelector("#profileCombo .combo-input").value, "Ninguno");
+    // A different key does not activate the row.
+    row.dispatchEvent(new page.window.KeyboardEvent("keydown", { key: "a", bubbles: true, cancelable: true }));
+    assert.equal(page.$("profilePickerDialog").open, true);
 
-    const esProfile = esItems.find((item) => item.value === "espana-sfn");
-    assert.ok(esProfile);
-    assert.equal(esProfile.label, "España SFN");
-    assert.equal(esProfile.hasIcon, true);
+    row.dispatchEvent(new page.window.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    assert.equal(page.$("profilePickerDialog").open, false);
+    assert.equal(page.prefs().USERPREFS_MQTT_ENABLED, "1");
+    assert.equal(page.$("importNotice").textContent, "Perfil aplicado: España SFN.");
 
-    for (const tagQuery of ["spain", "sfnarrow", "meshtastic.es"]) {
-      const hits = searchProfileCombo(page, tagQuery);
-      assert.deepEqual(hits, [
-        {
-          value: "espana-sfn",
-          label: "España SFN",
-          icon: "/profiles/espana-sfn.png",
-          alt: "",
-        },
-      ]);
-    }
-    assert.deepEqual(searchProfileCombo(page, "zzznoprofile"), []);
-
-    // Switch to English: "Ninguno" -> "None", panel title translates, "España SFN" stays verbatim!
-    page.global('setLang("en")');
-    assert.equal(panel.querySelector("h2").textContent.trim(), "Mesh profile");
-    assert.equal(page.$("profileId").value, "");
-    assert.equal(page.document.querySelector("#profileCombo .combo-input").value, "None");
-    const enItems = Array.from(page.document.querySelectorAll("#profileCombo .combo-list li"), (li) => ({
-      value: li.dataset.value,
-      label: li.textContent.trim(),
-      selected: li.getAttribute("aria-selected"),
-    }));
-    assert.equal(enItems[0].label, "None");
-    assert.equal(enItems[0].selected, "true");
-    assert.equal(enItems.find((item) => item.value === "espana-sfn").label, "España SFN");
+    openProfilePopup(page);
+    const usRow = page.document.querySelector('#profileList .profile-row[data-profile="us-preset"]');
+    usRow.focus();
+    usRow.dispatchEvent(new page.window.KeyboardEvent("keydown", { key: " ", bubbles: true, cancelable: true }));
+    assert.equal(page.$("profilePickerDialog").open, false);
+    assert.equal(page.prefs().USERPREFS_CONFIG_LORA_REGION, "meshtastic_Config_LoRaConfig_RegionCode_US");
   });
 
   test("ZIP = preview: España SFN preview submitted to the real server is stored and zipped byte-identical", async () => {
     const page = await openBuilder({ firmware: "meshtastic", tag: "v2.8.3.65961e2", device: "heltec-v4" });
     page.set("longName", "Nodo Espana").set("shortName", "ESP");
-    pickProfileOption(page, "espana-sfn");
-    page.$("profileConfirm").click();
+    clickProfile(page, "spain-sfn");
 
     assert.equal(page.statusError(), null);
     assert.deepEqual(page.commentedKeys(), []);

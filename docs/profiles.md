@@ -26,6 +26,9 @@ files whose stem is the profile `id`:
 - Length: 1 to 40 characters
 - Case-insensitively unique across `profiles/` (two ids equal ignoring case are
   refused)
+- Profile ids and file names are in English (for example `spain-sfn`). The
+  visible `name` may be in the mesh's own language (for example `España SFN`).
+  This is a contribution convention, not enforced by the validator.
 
 ### JSON Schema (`profiles/<id>.json`)
 
@@ -35,7 +38,7 @@ All three top-level fields are required and unknown fields are refused:
   language: **profile names and tags are never translated** (no per-language
   variants and no keys in `static/i18n.js`).
 - `tags`: array of 1–10 non-blank strings, each at most 30 characters. Used only
-  for combobox search alongside `name` (`comboNormalize`).
+  for popup search alongside `name` (`comboNormalize`).
 - `config`: non-empty object mapping `USERPREFS_*` keys to string values or
   `null`, written the way the page's preview and userPrefs import use them (for
   example `"USERPREFS_CHANNEL_0_PSK": "{ 0x01 }"`,
@@ -58,9 +61,9 @@ All three top-level fields are required and unknown fields are refused:
 
 - Format: real PNG verified via PNG signature and `IHDR` chunk using the Python
   standard library only (no SVG, JPEG, WebP or other formats).
-- Dimensions: **64x64** or **128x64** pixels (`width x height`). In the picker
-  each icon is rendered at `32px` height with `width: auto` so the aspect ratio
-  is preserved, and `alt=""`.
+- Dimensions: at most **96x64** pixels (`width x height`): width 1–96 and
+  height 1–64, any size inside that box. In the popup each icon is shown at its
+  natural size, capped at 96x64, and `alt=""`.
 - Size: at most **16 KB** (`16384` bytes).
 
 ## Validating Locally
@@ -83,20 +86,32 @@ values), so the remaining profiles still load without a `5xx`.
 
 ## How Applying a Profile Works
 
-1. **Confirmation dialog.** Picking a profile in the "Mesh profile" / "Perfil de
-   malla" combobox opens a confirmation dialog listing the translated titles of
-   the form sections that will be rewritten: the union of the sections the new
-   profile touches and the sections the previously applied profile touched,
-   computed from `previewGroups` in `static/app.js`. Cancelling, pressing
-   `Escape` or closing the dialog leaves the form and preview byte-identical and
-   restores the previous picker selection.
-2. **Per-block reset.** Confirming resets every listed section back to the exact
-   state a fresh page load gives for the currently selected firmware, version
-   and board. Sections outside that list—firmware, version, board, node long and
-   short names, and user edits in other panels—stay untouched.
+The **"Elegir perfil" / "Choose profile"** button sits in the bar above the
+form, next to "Importar userPrefs" / "Import userPrefs". If `/api/profiles`
+returns no profiles, the button is hidden.
+
+1. **Popup.** The button opens a `<dialog>` styled like the import dialog, with
+   a search box focused on open. Search filters by the normalised name or any
+   normalised tag (`comboNormalize`, substring match); no match shows a short
+   message. Rows appear in the order `/api/profiles` returns them. Each row is
+   a real `<button type="button">` with the PNG icon (`alt=""`, natural size,
+   at most 96x64) and the profile name, plus a small second line with the
+   translated titles of the blocks it rewrites, mapped through `previewGroups`
+   in `static/app.js`. Profile names and tags are never translated. "Cancelar" /
+   "Cancel", `Escape` or closing the dialog changes nothing: the preview stays
+   byte-identical.
+2. **Click applies immediately.** Clicking a row (or pressing Enter/Space on a
+   focused row) applies the profile and closes the popup; there is no second
+   step. Every block touched by the new profile **and** every
+   block touched by the previously applied profile goes back to the exact state
+   a fresh page load gives for the currently selected firmware, version and
+   board. Sections outside those blocks—firmware, version, board, node long and
+   short names, and user edits in other sections—stay untouched.
 3. **Shared import appliers.** The profile's `config` entries are applied on top
    through the same per-key and per-block appliers as the `userPrefs.jsonc`
-   import (`static/prefs-import.js`).
+   import (`static/prefs-import.js`). After applying, the notice above the form
+   says `"Perfil aplicado: {name}."` / `"Profile applied: {name}."`, followed by
+   the ignored/mismatch lines when there are any.
    - **Channels:** any `USERPREFS_CHANNEL_*` (or `USERPREFS_CHANNELS_TO_WRITE`)
      entry replaces the whole channel list (channel count from
      `USERPREFS_CHANNELS_TO_WRITE` or highest index + 1, capped at the selected
@@ -105,10 +120,8 @@ values), so the remaining profiles still load without a `5xx`.
      does not support are reported in the notice above the form using the same
      wording and mechanism as the import notice, while the remaining keys still
      apply.
-   - **"Ninguno" / "None":** preselected on every page load. Picking it when no
-     profile is applied does nothing and opens no dialog. Picking it after a
-     profile was applied opens the confirmation dialog for that profile's
-     sections; confirming resets those sections and forgets the applied profile.
+   - **No unapply:** there is no "None" entry and no way to unapply a profile;
+     choosing another profile resets the blocks either profile touches.
    - **Later edits:** changing firmware, version or board later does not
      re-apply or clear the profile; its values behave like ordinary user edits.
      Nothing about profiles is stored with a build in SQLite or returned on
@@ -117,11 +130,13 @@ values), so the remaining profiles still load without a `5xx`.
 
 ### Direct Link (`/?profile=<id>`)
 
-Opening `/?profile=<id>` waits until the page has loaded its catalogs,
-preselects `<id>` in the profile picker, and opens the same confirmation dialog.
-If `<id>` does not exist, the picker stays on "Ninguno" / "None" and shows a
-short notice (`"No existe el perfil {id}."` / `"There is no profile {id}."`).
-Picking a profile manually does not rewrite the browser URL.
+Opening `/?profile=<id>` waits until the page has loaded its catalogs, then
+applies that profile directly with no dialog, exactly as clicking its row would,
+and shows the `"Perfil aplicado: {name}."` / `"Profile applied: {name}."`
+notice. If `<id>` does not exist, nothing is applied and the page shows
+`"No existe el perfil {id}."` / `"There is no profile {id}."`. The parameter
+name is `profile` (singular), and the browser URL is never rewritten, whether
+the profile comes from the link or is chosen by hand.
 
 ## What Cannot Go in a Profile
 

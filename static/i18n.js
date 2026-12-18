@@ -7,16 +7,14 @@ const DICT = {
     "footer.source":
       "<a href=\"https://github.com/lazynoda/mesh-firmware-builder\" target=\"_blank\" rel=\"noreferrer\">Codigo fuente</a> bajo licencia AGPL-3.0.",
 
-    "profile.title": "Perfil de malla",
-    "profile.hint": "Ajustes de una malla regional ya rellenados.",
-    "profile.none": "Ninguno",
-    "profile.placeholder": "Busca un perfil",
-    "profile.confirmTitle": "Aplicar perfil: {name}",
-    "profile.confirmHelp": "Se van a reescribir estos bloques del formulario (el resto no cambia):",
-    "profile.resetTitle": "Quitar perfil de malla",
-    "profile.resetHelp": "Estos bloques volveran a los valores iniciales de la pagina (el resto no cambia):",
+    "profile.open": "Elegir perfil",
+    "profile.pickerTitle": "Elegir perfil de malla",
+    "profile.pickerHint":
+      "Al elegir un perfil se rellenan sus ajustes; las secciones que toca vuelven antes a sus valores por defecto.",
+    "profile.search": "Buscar",
+    "profile.noMatch": "Ningún perfil coincide.",
+    "profile.applied": "Perfil aplicado: {name}.",
     "profile.cancel": "Cancelar",
-    "profile.confirm": "Aplicar",
     "profile.notFound": "No existe el perfil {id}.",
 
     "step1.title": "Firmware y dispositivo",
@@ -380,16 +378,14 @@ const DICT = {
     "footer.source":
       "<a href=\"https://github.com/lazynoda/mesh-firmware-builder\" target=\"_blank\" rel=\"noreferrer\">Source code</a> under the AGPL-3.0 license.",
 
-    "profile.title": "Mesh profile",
-    "profile.hint": "Settings of a regional mesh, filled in for you.",
-    "profile.none": "None",
-    "profile.placeholder": "Search for a profile",
-    "profile.confirmTitle": "Apply profile: {name}",
-    "profile.confirmHelp": "These form sections will be rewritten (everything else stays as is):",
-    "profile.resetTitle": "Clear mesh profile",
-    "profile.resetHelp": "These sections will go back to the page's initial defaults (everything else stays as is):",
+    "profile.open": "Choose profile",
+    "profile.pickerTitle": "Choose a mesh profile",
+    "profile.pickerHint":
+      "Choosing a profile fills in its settings; the sections it touches go back to their defaults first.",
+    "profile.search": "Search",
+    "profile.noMatch": "No profile matches.",
+    "profile.applied": "Profile applied: {name}.",
     "profile.cancel": "Cancel",
-    "profile.confirm": "Apply",
     "profile.notFound": "There is no profile {id}.",
 
     "step1.title": "Firmware and device",

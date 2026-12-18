@@ -29,7 +29,7 @@ function comboHtml(items, selectedValue, { valueAttrs = "", placeholder = "" } =
         ${items
           .map(
             (item) =>
-              `<li role="option" data-value="${escapeHtml(item.value)}"${item.deviceId ? ` data-device-id="${escapeHtml(item.deviceId)}"` : ""}${item.platformioEnv ? ` data-platformio-env="${escapeHtml(item.platformioEnv)}"` : ""}${item.tags ? ` data-tags="${escapeHtml(item.tags)}"` : ""}${item.className ? ` class="${escapeHtml(item.className)}"` : ""}${item.value === selectedValue ? ' aria-selected="true"' : ""}>${item.icon ? `<img class="combo-icon" src="${escapeHtml(item.icon)}" alt="">` : ""}${escapeHtml(item.label)}</li>`,
+              `<li role="option" data-value="${escapeHtml(item.value)}"${item.deviceId ? ` data-device-id="${escapeHtml(item.deviceId)}"` : ""}${item.platformioEnv ? ` data-platformio-env="${escapeHtml(item.platformioEnv)}"` : ""}${item.className ? ` class="${escapeHtml(item.className)}"` : ""}${item.value === selectedValue ? ' aria-selected="true"' : ""}>${escapeHtml(item.label)}</li>`,
           )
           .join("")}
       </ul>
@@ -67,7 +67,6 @@ function comboItemMatches(item, query) {
   if (comboNormalize(item.textContent).includes(query)) return true;
   if (item.dataset.deviceId && comboNormalize(item.dataset.deviceId).includes(query)) return true;
   if (item.dataset.platformioEnv && comboNormalize(item.dataset.platformioEnv).includes(query)) return true;
-  if (item.dataset.tags && item.dataset.tags.split(" ").some((tag) => tag.includes(query))) return true;
   return false;
 }
 
