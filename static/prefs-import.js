@@ -30,8 +30,8 @@ const IMPORT_TEXT_FIELDS = [
   ["USERPREFS_NETWORK_WIFI_PSK", "wifiPsk"],
 ];
 
-// Selects and booleans the page always writes: an absent key means the
-// exporting firmware had no such key, so the current value is kept.
+// Selects, booleans and required text fields the page always writes: an absent
+// key means the exporting firmware had no such key, so the current value is kept.
 const IMPORT_SELECT_FIELDS = [
   ["USERPREFS_CONFIG_LORA_REGION", "loraRegion"],
   ["USERPREFS_CONFIG_DEVICE_ROLE", "deviceRole"],
@@ -45,6 +45,9 @@ const IMPORT_BOOL_FIELDS = [
   ["USERPREFS_CONFIG_SMART_POSITION_ENABLED", "smartPosition"],
   ["USERPREFS_MQTT_ENCRYPTION_ENABLED", "mqttEncryption"],
   ["USERPREFS_MQTT_TLS_ENABLED", "mqttTls"],
+];
+const IMPORT_ALWAYS_TEXT_FIELDS = [
+  ["USERPREFS_TZ_STRING", "tzString"],
 ];
 
 // Presence flags: the page writes them only when ticked.
@@ -125,6 +128,18 @@ function codeOptionMacroSet() {
   ]);
 }
 
+function splitPrefsAndMacros(entries) {
+  const macroNames = codeOptionMacroSet();
+  const prefs = {};
+  const macros = {};
+  for (const [key, value] of Object.entries(entries)) {
+    const normalized = value === null ? null : String(value);
+    if (macroNames.has(key)) macros[key] = normalized;
+    else prefs[key] = normalized;
+  }
+  return { prefs, macros };
+}
+
 // Returns { prefs, macros } or throws ImportError with a translated message.
 function parseImportedPrefs(text) {
   if (!text.trim()) throw new ImportError(t("import.errEmpty"));
@@ -151,12 +166,7 @@ function parseImportedPrefs(text) {
     }
   }
   const macroNames = codeOptionMacroSet();
-  const prefs = {};
-  const macros = {};
-  for (const [key, value] of Object.entries(parsed)) {
-    if (macroNames.has(key)) macros[key] = String(value);
-    else prefs[key] = String(value);
-  }
+  const { prefs, macros } = splitPrefsAndMacros(parsed);
   // Commented advanced-option macros, as the preview writes them. Only those
   // names: a firmware template is full of commented examples that must not
   // come back to life.
@@ -192,11 +202,18 @@ function byteArrayToBase64(value, key, expectedLength = null) {
 
 function importChannels(prefs, ignored) {
   const indexes = Object.keys(prefs)
+    .filter((key) => prefs[key] !== null)
     .map((key) => key.match(/^USERPREFS_CHANNEL_(\d+)_/))
     .filter(Boolean)
     .map((match) => Number(match[1]));
-  if (!indexes.length && !("USERPREFS_CHANNELS_TO_WRITE" in prefs)) return;
-  let count = Number(prefs.USERPREFS_CHANNELS_TO_WRITE);
+  const hasCount = "USERPREFS_CHANNELS_TO_WRITE" in prefs && prefs.USERPREFS_CHANNELS_TO_WRITE !== null;
+  if (!indexes.length && !hasCount) {
+    if ("USERPREFS_CHANNEL_0_PSK" in prefs && prefs.USERPREFS_CHANNEL_0_PSK === null && state.channels[0]) {
+      state.channels[0].psk = "";
+    }
+    return;
+  }
+  let count = hasCount ? Number(prefs.USERPREFS_CHANNELS_TO_WRITE) : NaN;
   if (!Number.isInteger(count) || count < 1) count = Math.max(...indexes) + 1;
   if (count > state.maxChannels) {
     for (let index = state.maxChannels; index < count; index += 1) {
@@ -210,10 +227,10 @@ function importChannels(prefs, ignored) {
     const psk = get("PSK");
     channels.push({
       name: get("NAME") ?? (index === 0 ? DEFAULT_CHANNEL_NAME : `${t("channel.defaultName")} ${index + 1}`),
-      psk: psk === undefined || psk.trim() === "{}" ? "" : byteArrayToBase64(psk, `CHANNEL_${index}_PSK`),
+      psk: psk === undefined || psk === null || psk.trim() === "{}" ? "" : byteArrayToBase64(psk, `CHANNEL_${index}_PSK`),
       precision: get("PRECISION") ?? "14",
-      downlink: get("DOWNLINK_ENABLED") === undefined ? true : importBool(get("DOWNLINK_ENABLED")),
-      uplink: get("UPLINK_ENABLED") === undefined ? true : importBool(get("UPLINK_ENABLED")),
+      downlink: get("DOWNLINK_ENABLED") == null ? true : importBool(get("DOWNLINK_ENABLED")),
+      uplink: get("UPLINK_ENABLED") == null ? true : importBool(get("UPLINK_ENABLED")),
       muted: importBool(get("IS_MUTED") ?? "false"),
     });
   }
@@ -223,11 +240,14 @@ function importChannels(prefs, ignored) {
 function importCodeOptions(prefs, macros) {
   const spec = state.buildOptions;
   if (!spec) return;
-  const okToMqtt = macros[spec.okToMqtt.nativeMacro] ?? macros[spec.okToMqtt.macro];
-  if (okToMqtt !== undefined) $("okToMqtt").checked = importBool(okToMqtt);
-  const custom = macros[spec.customLora.usePresetMacro] === "false";
-  $("customLoraEnabled").checked = custom;
-  if (!custom) return;
+  const hasNative = spec.okToMqtt.nativeMacro in macros;
+  const hasLegacy = spec.okToMqtt.macro in macros;
+  const okToMqtt = hasNative ? macros[spec.okToMqtt.nativeMacro] : hasLegacy ? macros[spec.okToMqtt.macro] : undefined;
+  if (okToMqtt !== undefined && okToMqtt !== null) $("okToMqtt").checked = importBool(okToMqtt);
+  if (spec.customLora.usePresetMacro in macros) {
+    $("customLoraEnabled").checked = macros[spec.customLora.usePresetMacro] === "false";
+  }
+  if (!$("customLoraEnabled").checked) return;
   const ids = {
     bandwidthKhz: "loraBandwidth",
     spreadFactor: "loraSpreadFactor",
@@ -237,7 +257,7 @@ function importCodeOptions(prefs, macros) {
   };
   for (const [name, field] of Object.entries(spec.customLora.fields)) {
     const value = macros[field.macro];
-    if (value !== undefined && ids[name]) $(ids[name]).value = value;
+    if (value !== undefined && value !== null && ids[name]) $(ids[name]).value = value;
   }
 }
 
@@ -271,43 +291,84 @@ function restoreFormSnapshot(snapshot) {
   renderExtraPrefs();
 }
 
-function applyImportedPrefs({ prefs, macros }) {
+function clearOptionalFieldsForImport() {
+  for (const [, id] of IMPORT_TEXT_FIELDS) $(id).value = "";
+  $("mqttAddress").value = "";
+  $("blePin").value = "";
+  for (const [, id] of IMPORT_FLAG_FIELDS) $(id).checked = false;
+  for (const [, id] of IMPORT_ADMIN_KEYS) $(id).value = "";
+  $("securityIsManaged").disabled = true;
+  $("securityIsManaged").checked = false;
+  $("customLoraEnabled").checked = false;
+  state.extraPrefs = [];
+}
+
+// Shared per-key / per-block applier used by both userPrefs import and mesh profiles.
+// Applies only the keys present in `prefs` / `macros` (`null` clears optional keys).
+function applyPrefEntries({ prefs, macros }) {
   const ignored = [];
   const keyKnown = (key) => state.templateKeys.has(key) || isExtraChannelKey(key);
 
-  for (const [key, id] of IMPORT_TEXT_FIELDS) $(id).value = prefs[key] ?? "";
-  const address = prefs.USERPREFS_MQTT_ADDRESS;
-  $("mqttAddress").value = address === undefined ? "" : address.replace(/^'(.*)'$/, "$1");
+  for (const [key, id] of IMPORT_TEXT_FIELDS) {
+    if (key in prefs) $(id).value = prefs[key] ?? "";
+  }
+  if ("USERPREFS_MQTT_ADDRESS" in prefs) {
+    const address = prefs.USERPREFS_MQTT_ADDRESS;
+    $("mqttAddress").value = address === null ? "" : address.replace(/^'(.*)'$/, "$1");
+  }
   // A value this version's list lacks (an enum added later) keeps the current
   // choice; importMismatches() then reports the key.
   for (const [key, id] of IMPORT_SELECT_FIELDS) {
-    if (key in prefs && Array.from($(id).options).some((option) => option.value === prefs[key])) {
-      $(id).value = prefs[key];
+    if (key in prefs && prefs[key] !== null) {
+      if (Array.from($(id).options).some((option) => option.value === prefs[key])) {
+        $(id).value = prefs[key];
+      }
+      if (key === "USERPREFS_LORACONFIG_MODEM_PRESET") {
+        const usePresetMacro = state.buildOptions?.customLora.usePresetMacro;
+        if (!usePresetMacro || macros[usePresetMacro] !== "false") {
+          $("customLoraEnabled").checked = false;
+        }
+      }
     }
   }
   for (const [key, id] of IMPORT_BOOL_FIELDS) {
-    if (key in prefs) $(id).checked = importBool(prefs[key]);
+    if (key in prefs && prefs[key] !== null) $(id).checked = importBool(prefs[key]);
   }
-  // Always written by the page, so only a hand-written file lacks it.
-  if ("USERPREFS_TZ_STRING" in prefs) $("tzString").value = prefs.USERPREFS_TZ_STRING;
+  for (const [key, id] of IMPORT_ALWAYS_TEXT_FIELDS) {
+    if (key in prefs && prefs[key] !== null) $(id).value = prefs[key];
+  }
   for (const [key, id] of IMPORT_FLAG_FIELDS) {
-    $(id).checked = key in prefs && (key === "USERPREFS_FIXED_GPS" || prefs[key] === "" || importBool(prefs[key]));
+    if (key in prefs) {
+      $(id).checked =
+        prefs[key] !== null && (key === "USERPREFS_FIXED_GPS" || prefs[key] === "" || importBool(prefs[key]));
+    }
   }
-  const pin = prefs.USERPREFS_FIXED_BLUETOOTH;
-  $("blePin").value = pin !== undefined ? pin : "";
+  if ("USERPREFS_FIXED_BLUETOOTH" in prefs) {
+    $("blePin").value = prefs.USERPREFS_FIXED_BLUETOOTH ?? "";
+  }
+  let securityTouched = "USERPREFS_CONFIG_SECURITY_IS_MANAGED" in prefs;
   for (const [key, id] of IMPORT_ADMIN_KEYS) {
-    $(id).value = key in prefs ? byteArrayToBase64(prefs[key], shortPrefKey(key), 32) : "";
+    if (key in prefs) {
+      $(id).value = prefs[key] !== null ? byteArrayToBase64(prefs[key], shortPrefKey(key), 32) : "";
+      securityTouched = true;
+    }
   }
-  // Managed mode needs an admin key; set it again now the keys are in.
-  $("securityIsManaged").disabled = !IMPORT_ADMIN_KEYS.some(([, id]) => $(id).value);
-  $("securityIsManaged").checked = "USERPREFS_CONFIG_SECURITY_IS_MANAGED" in prefs && importBool(prefs.USERPREFS_CONFIG_SECURITY_IS_MANAGED);
+  if (securityTouched) {
+    const hasAdmin = IMPORT_ADMIN_KEYS.some(([, id]) => $(id).value);
+    $("securityIsManaged").disabled = !hasAdmin;
+    if (!hasAdmin) {
+      $("securityIsManaged").checked = false;
+    } else if ("USERPREFS_CONFIG_SECURITY_IS_MANAGED" in prefs) {
+      $("securityIsManaged").checked =
+        prefs.USERPREFS_CONFIG_SECURITY_IS_MANAGED !== null && importBool(prefs.USERPREFS_CONFIG_SECURITY_IS_MANAGED);
+    }
+  }
 
   importCodeOptions(prefs, macros);
   importChannels(prefs, ignored);
 
   // Whatever the dedicated controls do not own goes to "other config values",
   // unless it is just this firmware's own default (that comes back by itself).
-  state.extraPrefs = [];
   for (const [key, value] of Object.entries(prefs)) {
     if (IMPORT_SKIPPED_KEYS.has(key)) continue;
     if (!keyKnown(key)) {
@@ -316,8 +377,9 @@ function applyImportedPrefs({ prefs, macros }) {
       continue;
     }
     if (isFormManagedKey(key)) continue;
+    state.extraPrefs = state.extraPrefs.filter((row) => row.key !== key);
+    if (value === null || value.trim() === "") continue;
     if (key in state.templateDefaults && String(state.templateDefaults[key]) === value) continue;
-    if (value.trim() === "") continue;
     state.extraPrefs.push({ key, value });
   }
 
@@ -326,6 +388,11 @@ function applyImportedPrefs({ prefs, macros }) {
   renderChannels();
   renderExtraPrefs();
   return ignored;
+}
+
+function applyImportedPrefs(parsed) {
+  clearOptionalFieldsForImport();
+  return applyPrefEntries(parsed);
 }
 
 // Byte arrays compare by their bytes, so "{ 1 }" equals "{ 0x01 }".
@@ -351,6 +418,10 @@ function importMismatches({ prefs, macros }) {
   for (const [key, value] of Object.entries(prefs)) {
     if (IMPORT_SKIPPED_KEYS.has(key)) continue;
     if (!state.templateKeys.has(key) && !isExtraChannelKey(key)) continue;
+    if (value === null) {
+      if (key in built) mismatched.push(shortPrefKey(key));
+      continue;
+    }
     // With manual LoRa the page leaves the preset out of the file on purpose
     // (the radio ignores it); files saved before that still carry one. It is
     // kept in the disabled selector, so compare it there.
@@ -364,8 +435,14 @@ function importMismatches({ prefs, macros }) {
     }
   }
   for (const [key, value] of Object.entries(macros)) {
+    if (value === null) {
+      if (key in builtMacros || key in built) mismatched.push(shortPrefKey(key));
+      continue;
+    }
     if (key === spec?.okToMqtt.macro || key === spec?.okToMqtt.nativeMacro) {
-      if (String($("okToMqtt").checked) !== String(importBool(value))) mismatched.push(shortPrefKey(key));
+      if (!state.codeOptionsAvailable || String($("okToMqtt").checked) !== String(importBool(value))) {
+        mismatched.push(shortPrefKey(key));
+      }
       continue;
     }
     if (!state.codeOptionsAvailable) {
@@ -375,6 +452,13 @@ function importMismatches({ prefs, macros }) {
     if (normalizeForCompare(builtMacros[key] ?? "") !== normalizeForCompare(value)) mismatched.push(shortPrefKey(key));
   }
   return mismatched;
+}
+
+function setFormNotice(text, isWarn = false) {
+  const notice = $("importNotice");
+  notice.textContent = text || "";
+  notice.classList.toggle("status-warn", Boolean(text && isWarn));
+  notice.hidden = !text;
 }
 
 function setImportError(message) {
@@ -424,10 +508,7 @@ function runImport() {
   const lines = [t("import.done", { n: imported })];
   if (ignored.length) lines.push(t("import.ignored", { keys: ignored.join(", ") }));
   if (mismatched.length) lines.push(t("import.mismatch", { keys: mismatched.join(", ") }));
-  const notice = $("importNotice");
-  notice.textContent = lines.join(" ");
-  notice.classList.toggle("status-warn", ignored.length > 0 || mismatched.length > 0);
-  notice.hidden = false;
+  setFormNotice(lines.join(" "), ignored.length > 0 || mismatched.length > 0);
 
   // The names are the one thing the import never fills: take the user there.
   $("longName").scrollIntoView({ block: "center" });
