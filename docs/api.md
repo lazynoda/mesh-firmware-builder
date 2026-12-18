@@ -237,7 +237,8 @@ Validation:
 - Values are shape-checked so they cannot inject extra compiler flags: values
   starting with `meshtastic_` must be plain identifiers, values starting with
   `{` must be byte arrays, other strings may not contain quotes, backslashes,
-  `$`, backticks or control characters.
+  `$`, backticks or control characters, and values that would reach the compiler
+  unquoted as numbers must use ASCII digits (`0-9`) only.
 - Enum, range and byte-length rules apply per key (roles, regions, presets,
   rebroadcast mode, signature policy, TX power, intervals, MQTT fields).
 - `USERPREFS_CHANNEL_<n>_*` keys are accepted for `n` below the channel cap

@@ -315,6 +315,220 @@ class JsoncTests(unittest.TestCase):
                         validate_userpref_value(key, value)
                     self.assertEqual(str(ctx.exception), expected_message)
 
+    def test_non_ascii_digits_refused_on_keys_without_numeric_rule(self):
+        # Keys without a numeric rule from the real templates:
+        # meshtastic v2.8.3, jentastic v2.8.301, and nodastic dd8516f.
+        unruled_keys = (
+            "USERPREFS_LORACONFIG_CHANNEL_NUM",
+            "USERPREFS_BUTTON_PIN",
+            "USERPREFS_OEM_FONT_SIZE",
+            "USERPREFS_EVENT_MODE_HOP_LIMIT",
+            "USERPREFS_MESH_BEACON_INTERVAL_SECS",
+            "USERPREFS_RINGTONE_NAG_SECS",
+            "USERPREFS_LORACONFIG_BANDWIDTH",
+            "USERPREFS_LORACONFIG_OVERRIDE_FREQUENCY",
+        )
+        non_ascii_unquoted = (
+            "٣١",  # Arabic-Indic
+            "٠",  # Arabic-Indic zero
+            "３１",  # fullwidth
+            "३१",  # Devanagari
+            "²",  # superscript
+            "¹²",  # superscript multi-digit
+            "1٠",  # mixed ASCII + Arabic-Indic
+            "-٣",  # signed Arabic-Indic
+            "٣.١",  # decimal Arabic-Indic
+            "-३.१",  # signed decimal Devanagari
+        )
+        for key in unruled_keys:
+            expected_msg = f"El valor de {key} solo puede usar digitos ASCII (0-9)."
+            for bad in non_ascii_unquoted:
+                with self.subTest(rejected=key, value=bad):
+                    with self.assertRaises(JsoncValidationError) as ctx:
+                        validate_userpref_value(key, bad)
+                    self.assertEqual(str(ctx.exception), expected_msg)
+
+            for good in (
+                "31",
+                "0",
+                "0x10",
+                "true",
+                "meshtastic_FirmwareEdition_BURNING_MAN",
+                "{ 0x01, 0x02 }",
+                "-3",
+                "Sala ٣",  # quoted by bin/platformio-custom.py, stays accepted
+            ):
+                with self.subTest(accepted=key, value=good):
+                    validate_userpref_value(key, good)
+
+        # Keys that already have a rule keep their own message (n1 does not override them).
+        with self.assertRaisesRegex(JsoncValidationError, "no puede ser solo digitos"):
+            validate_userpref_value("USERPREFS_CONFIG_OWNER_LONG_NAME", "٣١")
+        validate_userpref_value("USERPREFS_CONFIG_OWNER_SHORT_NAME", "{λ}")
+        with self.assertRaisesRegex(JsoncValidationError, "debe ser un numero entero"):
+            validate_userpref_value("USERPREFS_LORACONFIG_TX_POWER", "٣١")
+        with self.assertRaisesRegex(JsoncValidationError, "debe ser true o false"):
+            validate_userpref_value("USERPREFS_NETWORK_WIFI_ENABLED", "١")
+        with self.assertRaisesRegex(JsoncValidationError, "Modo de GPS no permitido"):
+            validate_userpref_value("USERPREFS_CONFIG_GPS_MODE", "١")
+
+    def test_fixed_gps_trims_ascii_spaces_and_tabs_and_rejects_other_whitespace(self):
+        template = (
+            '{\n'
+            '  // "USERPREFS_FIXED_GPS": "",\n'
+            '  // "USERPREFS_FIXED_GPS_LAT": "0",\n'
+            '  // "USERPREFS_FIXED_GPS_LON": "0",\n'
+            '  // "USERPREFS_FIXED_GPS_ALT": "0"\n'
+            '}\n'
+        )
+        normalized_text, normalized = validate_and_normalize_userprefs(
+            json.dumps(
+                {
+                    "USERPREFS_FIXED_GPS_LAT": " 41.3851 ",
+                    "USERPREFS_FIXED_GPS_LON": "\t-3.7\t",
+                    "USERPREFS_FIXED_GPS_ALT": " 650 ",
+                }
+            ),
+            {"USERPREFS_FIXED_GPS_LAT", "USERPREFS_FIXED_GPS_LON", "USERPREFS_FIXED_GPS_ALT"},
+            4000,
+        )
+        self.assertEqual(normalized["USERPREFS_FIXED_GPS_LAT"], "41.3851")
+        self.assertEqual(normalized["USERPREFS_FIXED_GPS_LON"], "-3.7")
+        self.assertEqual(normalized["USERPREFS_FIXED_GPS_ALT"], "650")
+        self.assertEqual(json.loads(normalized_text)["USERPREFS_FIXED_GPS_LAT"], "41.3851")
+
+        merged_text, merged = validate_and_merge_userprefs(
+            json.dumps(
+                {
+                    "USERPREFS_FIXED_GPS_LAT": " 41.3851 ",
+                    "USERPREFS_FIXED_GPS_LON": "\t-3.7\t",
+                    "USERPREFS_FIXED_GPS_ALT": "\t-5\t",
+                }
+            ),
+            template,
+            4000,
+        )
+        self.assertEqual(merged["USERPREFS_FIXED_GPS_LAT"], "41.3851")
+        self.assertEqual(merged["USERPREFS_FIXED_GPS_LON"], "-3.7")
+        self.assertEqual(merged["USERPREFS_FIXED_GPS_ALT"], "-5")
+        self.assertEqual(json.loads(merged_text)["USERPREFS_FIXED_GPS_LON"], "-3.7")
+
+        # JSON numbers continue working as before.
+        _merged_num_text, merged_num = validate_and_merge_userprefs(
+            '{"USERPREFS_FIXED_GPS_LAT": 41.3851, "USERPREFS_FIXED_GPS_LON": -3.7, "USERPREFS_FIXED_GPS_ALT": 650}',
+            template,
+            4000,
+        )
+        self.assertEqual(merged_num["USERPREFS_FIXED_GPS_LAT"], "41.3851")
+        self.assertEqual(merged_num["USERPREFS_FIXED_GPS_LON"], "-3.7")
+        self.assertEqual(merged_num["USERPREFS_FIXED_GPS_ALT"], "650")
+
+        # Non-ASCII whitespace and internal whitespace are rejected with the key's format message.
+        bad_cases = (
+            (
+                "USERPREFS_FIXED_GPS_LAT",
+                "USERPREFS_FIXED_GPS_LAT debe ser un numero decimal simple, por ejemplo 41.3851.",
+                ("\u300041.3", "41.3\u2003", "\u00a041.3", " 41.3\u2003 ", "41 .3"),
+            ),
+            (
+                "USERPREFS_FIXED_GPS_LON",
+                "USERPREFS_FIXED_GPS_LON debe ser un numero decimal simple, por ejemplo 41.3851.",
+                ("\u3000-3.7", "-3.7\u2003", "\u00a0-3.7", "-3 .7"),
+            ),
+            (
+                "USERPREFS_FIXED_GPS_ALT",
+                "USERPREFS_FIXED_GPS_ALT debe ser un numero entero.",
+                ("\u3000650", "650\u2003", "\u00a0650", " 650\u3000 ", "6 50"),
+            ),
+        )
+        for key, expected_msg, values in bad_cases:
+            for bad in values:
+                with self.subTest(rejected=key, value=bad):
+                    with self.assertRaises(JsoncValidationError) as ctx:
+                        validate_and_normalize_userprefs(
+                            json.dumps({key: bad}, ensure_ascii=False),
+                            {key},
+                            4000,
+                        )
+                    self.assertEqual(str(ctx.exception), expected_msg)
+
+        # Direct validate_userpref_value validates as stored (no hidden .strip()).
+        with self.assertRaises(JsoncValidationError):
+            validate_userpref_value("USERPREFS_FIXED_GPS_LAT", " 41.3851 ")
+        with self.assertRaises(JsoncValidationError):
+            validate_userpref_value("USERPREFS_FIXED_GPS_ALT", " 650 ")
+
+    def test_overlong_integer_values_give_normal_messages_without_python_internals(self):
+        long_digits = "9" * 5000
+        long_neg = "-" + long_digits
+
+        # Range keys give their existing range message and never leak Python's int_max_str_digits error.
+        cases = (
+            ("USERPREFS_FIXED_GPS_ALT", long_digits, "USERPREFS_FIXED_GPS_ALT debe estar entre -500 y 100000."),
+            ("USERPREFS_FIXED_GPS_ALT", long_neg, "USERPREFS_FIXED_GPS_ALT debe estar entre -500 y 100000."),
+            ("USERPREFS_FIXED_GPS_ALT", "0" * 19, "USERPREFS_FIXED_GPS_ALT debe estar entre -500 y 100000."),
+            ("USERPREFS_FIXED_GPS_ALT", "-" + "0" * 19, "USERPREFS_FIXED_GPS_ALT debe estar entre -500 y 100000."),
+            ("USERPREFS_LORACONFIG_TX_POWER", long_digits, "USERPREFS_LORACONFIG_TX_POWER debe estar entre 0 y 30."),
+            (
+                "USERPREFS_FIXED_BLUETOOTH",
+                long_digits,
+                "USERPREFS_FIXED_BLUETOOTH debe estar entre 100000 y 999999.",
+            ),
+            (
+                "USERPREFS_BLOCK_POSITION_ON_EVENT_CHANNEL",
+                long_digits,
+                "USERPREFS_BLOCK_POSITION_ON_EVENT_CHANNEL debe estar entre 0 y 1.",
+            ),
+            ("USERPREFS_CHANNELS_TO_WRITE", long_digits, "USERPREFS_CHANNELS_TO_WRITE debe estar entre 1 y 3."),
+            ("USERPREFS_CHANNEL_0_PRECISION", long_digits, "USERPREFS_CHANNEL_0_PRECISION debe estar entre 0 y 32."),
+            (
+                "USERPREFS_CONFIG_GPS_UPDATE_INTERVAL",
+                long_digits,
+                "La clave USERPREFS_CONFIG_GPS_UPDATE_INTERVAL debe ser un numero entero.",
+            ),
+            (
+                "USERPREFS_CONFIG_DEVICE_NODE_INFO_BROADCAST_SECS",
+                long_digits,
+                "La clave USERPREFS_CONFIG_DEVICE_NODE_INFO_BROADCAST_SECS debe ser un numero entero.",
+            ),
+            ("USERPREFS_FIXED_GPS_LAT", long_digits, "USERPREFS_FIXED_GPS_LAT debe estar entre -90.0 y 90.0."),
+        )
+        for key, value, expected_msg in cases:
+            with self.subTest(key=key, length=len(value)):
+                with self.assertRaises(JsoncValidationError) as ctx:
+                    validate_userpref_value(key, value)
+                msg = str(ctx.exception)
+                self.assertEqual(msg, expected_msg)
+                self.assertNotIn("4300", msg)
+                self.assertNotIn("set_int_max_str_digits", msg)
+
+        # Channels cap follows max_channels=8 too.
+        with self.assertRaises(JsoncValidationError) as ctx:
+            validate_userpref_value("USERPREFS_CHANNELS_TO_WRITE", long_digits, max_channels=8)
+        self.assertEqual(str(ctx.exception), "USERPREFS_CHANNELS_TO_WRITE debe estar entre 1 y 8.")
+
+        # Direct _parse_int_string refuses over-long strings without calling int().
+        with self.assertRaises(JsoncValidationError) as ctx:
+            _parse_int_string(long_digits, "USERPREFS_TEST")
+        self.assertEqual(str(ctx.exception), "La clave USERPREFS_TEST debe ser un numero entero.")
+
+        # Unquoted 5000-digit JSON integer in parse_jsonc never leaks Python's internal ValueError.
+        with self.assertRaises(JsoncValidationError) as ctx:
+            parse_jsonc('{"USERPREFS_FIXED_GPS_ALT": ' + long_digits + "}")
+        self.assertEqual(str(ctx.exception), "JSONC invalido: numero fuera de rango.")
+        self.assertNotIn("4300", str(ctx.exception))
+
+        # 18-char values (sign excluded) keep BASE's outcome.
+        validate_userpref_value("USERPREFS_FIXED_GPS_ALT", "0" * 17 + "5")
+        validate_userpref_value("USERPREFS_FIXED_GPS_ALT", "-" + "0" * 15 + "500")
+        validate_userpref_value("USERPREFS_LORACONFIG_TX_POWER", "0" * 16 + "20")
+        validate_userpref_value("USERPREFS_CHANNELS_TO_WRITE", "0" * 17 + "2")
+        validate_userpref_value("USERPREFS_CONFIG_GPS_UPDATE_INTERVAL", "9" * 18)
+        self.assertEqual(_parse_int_string("123456789012345678", "USERPREFS_TEST"), 123456789012345678)
+        with self.assertRaises(JsoncValidationError) as ctx:
+            validate_userpref_value("USERPREFS_FIXED_GPS_ALT", "1" + "0" * 17)
+        self.assertEqual(str(ctx.exception), "USERPREFS_FIXED_GPS_ALT debe estar entre -500 y 100000.")
+
 
 class HardeningTests(unittest.TestCase):
     """bin/platformio-custom.py passes some values unquoted into -D flags."""

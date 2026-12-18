@@ -388,6 +388,8 @@ def parse_jsonc(text: str) -> Any:
         return json.loads(remove_trailing_commas(strip_jsonc_comments(text)))
     except json.JSONDecodeError as exc:
         raise JsoncValidationError(f"JSONC invalido: {exc.msg} en linea {exc.lineno}.") from exc
+    except ValueError as exc:
+        raise JsoncValidationError("JSONC invalido: numero fuera de rango.") from exc
 
 
 def extract_userpref_keys(template_text: str) -> set[str]:
@@ -402,12 +404,25 @@ def byte_array_length(value: str) -> int | None:
     return len(re.findall(r"0x[0-9a-fA-F]{1,2}", stripped))
 
 
+# Refuse over-long integer literals before int() so inputs longer than Python's
+# int_max_str_digits limit (4300) never leak Python's internal ValueError text.
+MAX_INT_DIGITS = 18
+
+
+class _IntTooLongError(JsoncValidationError):
+    pass
+
+
 def _parse_int_string(value: Any, key: str) -> int:
     if isinstance(value, bool):
         raise JsoncValidationError(f"La clave {key} debe ser un numero entero.")
     if isinstance(value, int):
+        if abs(value) >= 10**MAX_INT_DIGITS:
+            raise _IntTooLongError(f"La clave {key} debe ser un numero entero.")
         return value
     if isinstance(value, str) and value.isascii() and value.isdigit():
+        if len(value) > MAX_INT_DIGITS:
+            raise _IntTooLongError(f"La clave {key} debe ser un numero entero.")
         return int(value)
     raise JsoncValidationError(f"La clave {key} debe ser un numero entero.")
 
@@ -463,25 +478,42 @@ def validate_userpref_value(key: str, value: Any, max_channels: int = 3) -> None
         _parse_bool_string(value, key)
     if key in INT_RANGE_KEYS:
         low, high = INT_RANGE_KEYS[key]
-        number = _parse_int_string(value, key)
+        limit = f"entre {low} y {high}" if high is not None else f"mayor o igual que {low}"
+        try:
+            number = _parse_int_string(value, key)
+        except _IntTooLongError as exc:
+            if high is not None:
+                raise JsoncValidationError(f"{key} debe estar {limit}.") from exc
+            raise
         if number < low or (high is not None and number > high):
-            limit = f"entre {low} y {high}" if high is not None else f"mayor o igual que {low}"
             raise JsoncValidationError(f"{key} debe estar {limit}.")
     if key in FLOAT_RANGE_KEYS:
         low, high = FLOAT_RANGE_KEYS[key]
-        text = str(value).strip()
-        if not PLAIN_DECIMAL_RE.match(text):
+        if isinstance(value, bool):
             raise JsoncValidationError(f"{key} debe ser un numero decimal simple, por ejemplo 41.3851.")
-        if not low <= float(text) <= high:
-            raise JsoncValidationError(f"{key} debe estar entre {low} y {high}.")
+        if isinstance(value, int):
+            if abs(value) >= 10**MAX_INT_DIGITS or not low <= value <= high:
+                raise JsoncValidationError(f"{key} debe estar entre {low} y {high}.")
+        else:
+            text = str(value)
+            if not PLAIN_DECIMAL_RE.match(text):
+                raise JsoncValidationError(f"{key} debe ser un numero decimal simple, por ejemplo 41.3851.")
+            if not low <= float(text) <= high:
+                raise JsoncValidationError(f"{key} debe estar entre {low} y {high}.")
 
     if key in SIGNED_INT_RANGE_KEYS:
         low, high = SIGNED_INT_RANGE_KEYS[key]
-        text = str(value).strip()
-        if not PLAIN_INT_RE.match(text):
+        if isinstance(value, bool):
             raise JsoncValidationError(f"{key} debe ser un numero entero.")
-        if not low <= int(text) <= high:
-            raise JsoncValidationError(f"{key} debe estar entre {low} y {high}.")
+        if isinstance(value, int):
+            if abs(value) >= 10**MAX_INT_DIGITS or not low <= value <= high:
+                raise JsoncValidationError(f"{key} debe estar entre {low} y {high}.")
+        else:
+            text = str(value)
+            if not PLAIN_INT_RE.match(text):
+                raise JsoncValidationError(f"{key} debe ser un numero entero.")
+            if len(text.lstrip("-")) > MAX_INT_DIGITS or not low <= int(text) <= high:
+                raise JsoncValidationError(f"{key} debe estar entre {low} y {high}.")
 
     if key in MAX_BYTES_KEYS and isinstance(value, str) and len(value.encode("utf-8")) > MAX_BYTES_KEYS[key]:
         raise JsoncValidationError(f"{key} no puede superar {MAX_BYTES_KEYS[key]} bytes.")
@@ -499,13 +531,29 @@ def validate_userpref_value(key: str, value: Any, max_channels: int = 3) -> None
         if IANA_TZ_RE.match(value.strip()):
             raise JsoncValidationError("USERPREFS_TZ_STRING debe ser un TZ POSIX, no un nombre IANA como Europe/Madrid.")
     if key == "USERPREFS_CHANNELS_TO_WRITE":
-        channel_count = _parse_int_string(value, key)
+        try:
+            channel_count = _parse_int_string(value, key)
+        except _IntTooLongError as exc:
+            raise JsoncValidationError(f"USERPREFS_CHANNELS_TO_WRITE debe estar entre 1 y {max_channels}.") from exc
         if channel_count < 1 or channel_count > max_channels:
             raise JsoncValidationError(f"USERPREFS_CHANNELS_TO_WRITE debe estar entre 1 y {max_channels}.")
     if CHANNEL_PRECISION_RE.match(key):
-        precision = _parse_int_string(value, key)
+        try:
+            precision = _parse_int_string(value, key)
+        except _IntTooLongError as exc:
+            raise JsoncValidationError(f"{key} debe estar entre 0 y 32.") from exc
         if precision < 0 or precision > 32:
             raise JsoncValidationError(f"{key} debe estar entre 0 y 32.")
+    # Upstream bin/platformio-custom.py uses Python's str.isdigit(), which accepts
+    # non-ASCII Unicode digits and passes them unquoted to g++, failing the build.
+    # Placed last so keys with a dedicated rule keep their own error message.
+    if (
+        isinstance(value, str)
+        and not value.isascii()
+        and not (is_string_key(key) and value.startswith("{"))
+        and _reaches_compiler_unquoted(value)
+    ):
+        raise JsoncValidationError(f"El valor de {key} solo puede usar digitos ASCII (0-9).")
 
 
 def validate_and_normalize_userprefs(
@@ -531,6 +579,8 @@ def validate_and_normalize_userprefs(
             raise JsoncValidationError(f"La clave {key} debe ser escalar, no objeto ni lista.")
         if isinstance(value, str) and len(value) > 8192:
             raise JsoncValidationError(f"El valor de {key} es demasiado largo.")
+        if isinstance(value, str) and (key in FLOAT_RANGE_KEYS or key in SIGNED_INT_RANGE_KEYS):
+            value = value.strip(" \t")
         validate_userpref_value(key, value, max_channels)
         normalized[key] = value
 

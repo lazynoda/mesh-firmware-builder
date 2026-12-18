@@ -42,8 +42,10 @@ All notable changes to this project are documented here. The format follows
   after that refusal keeps the status line on the refusal instead of "Ready".
 - Fixing another form error while the channel-0 key refusal is showing now
   restores the refusal on the status line instead of leaving the stale error
-  behind, and numeric `userPrefs.jsonc` keys (integer and decimal, including
-  fixed GPS coordinates and altitude) now accept ASCII digits only.
+  behind; values that would reach the compiler as a bare number now need ASCII
+  digits on every `userPrefs.jsonc` key, fixed GPS values are validated as
+  stored (outer spaces and tabs trimmed), and over-long values on the keys the
+  builder checks as numbers get that key's normal error.
 
 ## [1.10.0] - 2026-12-09
 
