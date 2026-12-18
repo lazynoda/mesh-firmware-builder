@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 from typing import Any
 
 from .code_options import load_build_options, long_name_max_bytes, max_channels, validate_code_options
@@ -10,6 +11,7 @@ from .board_catalog import get_device_for_build
 from .firmware import get_userprefs_template, resolve_supported_version
 from .firmwares import VERSIONING_BRANCH, get_firmware
 from .jsonc import JsoncValidationError, _parse_int_string, byte_array_length, validate_and_merge_userprefs
+from .lora_slots import load_lora_slots, slot_max
 
 
 OWNER_NAME_KEYS = ("USERPREFS_CONFIG_OWNER_LONG_NAME", "USERPREFS_CONFIG_OWNER_SHORT_NAME")
@@ -83,6 +85,19 @@ def create_build_submission(config: Config, payload: dict[str, Any]) -> dict[str
         extra_keys=code_macros,
         max_channels=max_channels(load_build_options(config.root_dir), gate_version),
     )
+    if "USERPREFS_LORACONFIG_CHANNEL_NUM" in prefs and not (code_options and "customLora" in code_options):
+        region_value = prefs.get("USERPREFS_CONFIG_LORA_REGION")
+        if region_value:
+            region = str(region_value).rsplit("_RegionCode_", 1)[-1]
+            preset_value = prefs.get("USERPREFS_LORACONFIG_MODEM_PRESET") or "LONG_FAST"
+            preset = str(preset_value).rsplit("_ModemPreset_", 1)[-1]
+            max_slot = slot_max(load_lora_slots(config.root_dir), gate_version, region, preset)
+            if max_slot is not None:
+                slot_value = str(prefs["USERPREFS_LORACONFIG_CHANNEL_NUM"])
+                if not re.fullmatch(r"[0-9]+", slot_value) or int(slot_value) > max_slot:
+                    raise ValueError(
+                        f"El slot de frecuencia debe estar entre 0 y {max_slot} para {region} + {preset}."
+                    )
     # Every node needs a name of its own. The form used to prefill one and a
     # lot of nodes went out as "Mi nodo Meshtastic"; API clients must send them too.
     for key in OWNER_NAME_KEYS:

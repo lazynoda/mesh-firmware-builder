@@ -345,15 +345,14 @@ function resetBuildOptionControls() {
     fields.codingRate.default,
   );
   $("loraCodingRate").value = String(fields.codingRate.default);
-  $("loraChannelNum").min = fields.channelNum.min;
-  $("loraChannelNum").max = fields.channelNum.max;
-  $("loraChannelNum").value = fields.channelNum.default;
+  $("loraChannelNum").value = "";
   const frequency = fields.overrideFrequencyMhz;
   $("loraOverrideFreq").min = frequency.min;
   $("loraOverrideFreq").max = frequency.max;
   $("loraOverrideFreq").step = frequency.step;
   $("loraOverrideFreq").value = frequency.default;
   $("okToMqtt").checked = state.buildOptions.okToMqtt.default;
+  if (typeof syncLoraSlotField === "function") syncLoraSlotField();
 }
 
 // Per settings block (previewGroups ids), what a fresh page load gives its
@@ -500,6 +499,7 @@ function syncCustomLora() {
   $("customLoraFields").hidden = !enabled;
   $("modemPreset").disabled = enabled;
   $("presetDisabledHint").hidden = !enabled;
+  if (typeof syncLoraSlotField === "function") syncLoraSlotField();
 }
 
 function wifiSupported() {
@@ -1309,6 +1309,11 @@ function validateChannel(channel, index) {
 function buildPrefs() {
   validateLongName();
   validateShortName();
+  let slotValue = "";
+  if (state.buildOptions && typeof syncLoraSlotField === "function") {
+    const slotInfo = syncLoraSlotField();
+    slotValue = validateLoraSlot(slotInfo);
+  }
   const prefs = {};
   for (const [key, value] of Object.entries(state.templateDefaults)) {
     prefs[key] = String(value);
@@ -1326,6 +1331,7 @@ function buildPrefs() {
   // radio. Without the key the firmware keeps its own default.
   if (!customLoraActive()) {
     setPref(prefs, "USERPREFS_LORACONFIG_MODEM_PRESET", $("modemPreset").value);
+    if (slotValue !== "") setPref(prefs, "USERPREFS_LORACONFIG_CHANNEL_NUM", slotValue);
   }
   setPref(prefs, "USERPREFS_TZ_STRING", $("tzString").value.trim());
   setOptionalPref(prefs, "USERPREFS_LORACONFIG_TX_POWER", $("loraTxPower").value);
@@ -1464,11 +1470,13 @@ function buildCodeOptions() {
   if (!state.codeOptionsAvailable) return null;
   const options = okToMqttIsPlainPref() ? {} : { okToMqtt: $("okToMqtt").checked };
   if (customLoraActive()) {
+    const slotInfo = typeof syncLoraSlotField === "function" ? syncLoraSlotField() : null;
+    const rawSlot = slotInfo && slotInfo.disabled ? "" : $("loraChannelNum").value.trim();
     options.customLora = {
       bandwidthKhz: Number($("loraBandwidth").value),
       spreadFactor: Number($("loraSpreadFactor").value),
       codingRate: Number($("loraCodingRate").value),
-      channelNum: Number($("loraChannelNum").value),
+      channelNum: rawSlot === "" ? 0 : Number(rawSlot),
       overrideFrequencyMhz: Number($("loraOverrideFreq").value),
     };
   }
@@ -1686,6 +1694,7 @@ function updatePrefsPreview() {
   try {
     syncManagedMode();
     syncFixedGps();
+    if (typeof syncLoraSlotField === "function") syncLoraSlotField();
     const prefs = buildPrefs();
     state.lastPrefs = prefs;
     if (state.channel0PskError && !jentasticEventChannelPskInvalid(prefs)) {

@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from .code_options import load_build_options
+from .lora_slots import load_lora_slots, slot_max
 from .jsonc import (
     CHANNEL_KEY_RE,
     ENUM_KEYS,
@@ -172,6 +173,44 @@ def _validate_pref_value(key: str, value: str, macro_specs: dict[str, dict[str, 
     return None
 
 
+def _check_profile_slot(
+    file_name: str,
+    cfg: dict[str, Any],
+    slot_table: dict[str, Any] | None,
+    issues: list[ProfileIssue],
+) -> None:
+    if slot_table is None:
+        return
+    if "USERPREFS_LORACONFIG_CHANNEL_NUM" not in cfg:
+        return
+    if cfg.get("USERPREFS_LORACONFIG_USE_PRESET") == "false":
+        return
+    region_value = cfg.get("USERPREFS_CONFIG_LORA_REGION")
+    if not isinstance(region_value, str):
+        return
+    value = cfg["USERPREFS_LORACONFIG_CHANNEL_NUM"]
+    if not isinstance(value, str):
+        return
+    region = region_value.rsplit("_RegionCode_", 1)[-1]
+    preset = "LONG_FAST"
+    preset_value = cfg.get("USERPREFS_LORACONFIG_MODEM_PRESET")
+    if isinstance(preset_value, str) and preset_value:
+        preset = preset_value.rsplit("_ModemPreset_", 1)[-1]
+    version = slot_table["entries"][-1]["sinceFirmwareVersion"]
+    max_slot = slot_max(slot_table, version, region, preset)
+    if max_slot is None:
+        return
+    valid = re.fullmatch(r"[0-9]+", value) is not None and 0 <= int(value) <= max_slot
+    if not valid:
+        issues.append(
+            ProfileIssue(
+                file_name,
+                "USERPREFS_LORACONFIG_CHANNEL_NUM",
+                f"must be between 0 and {max_slot} for {region} + {preset}",
+            )
+        )
+
+
 def _validate_single_profile(
     stem: str,
     json_path: Path,
@@ -181,6 +220,7 @@ def _validate_single_profile(
     always_written: set[str],
     macro_specs: dict[str, dict[str, Any]],
     allowed_keys: set[str] | None,
+    slot_table: dict[str, Any] | None,
 ) -> tuple[list[ProfileIssue], dict[str, Any] | None]:
     issues: list[ProfileIssue] = []
     file_name = json_path.name
@@ -267,6 +307,7 @@ def _validate_single_profile(
                         issues.append(ProfileIssue(file_name, key, err))
                 else:
                     issues.append(ProfileIssue(file_name, key, "value must be a string or null"))
+            _check_profile_slot(file_name, cfg, slot_table, issues)
 
     if issues:
         return issues, None
@@ -290,6 +331,10 @@ def _scan_profiles_dir(
     macro_specs = _code_option_specs(load_build_options(root_dir))
     full_allowed = (allowed_keys | set(macro_specs)) if allowed_keys is not None else None
     always_written = always_written_keys(root_dir)
+    try:
+        slot_table = load_lora_slots(root_dir)
+    except FileNotFoundError:
+        slot_table = None
 
     issues: list[ProfileIssue] = []
     warnings: list[tuple[str, str]] = []
@@ -327,6 +372,7 @@ def _scan_profiles_dir(
                 always_written=always_written,
                 macro_specs=macro_specs,
                 allowed_keys=full_allowed,
+                slot_table=slot_table,
             )
         except Exception:
             profile_issues, profile = [ProfileIssue(json_path.name, None, "invalid value")], None

@@ -15,6 +15,7 @@ const API = JSON.parse(readFileSync(join(FIXTURES, "api.json"), "utf8"));
 const BUILD_OPTIONS = {
   ...JSON.parse(readFileSync(join(ROOT, "data", "build_options.json"), "utf8")),
   artifactTtlDays: 7,
+  loraSlots: JSON.parse(readFileSync(join(ROOT, "data", "lora_slots.json"), "utf8")),
 };
 // jsdom wraps every <select> in a Proxy whose `set` trap returns false for an
 // own accessor property (browsers call the setter). widgets.js skinSelect()
@@ -45,7 +46,7 @@ const JSDOM_SELECT_SHIM = `(() => {
   });
 })();`;
 
-const SCRIPT_FILES = ["i18n.js", "widgets.js", "profiles.js", "app.js", "prefs-import.js", "build-notes.js"].map(
+const SCRIPT_FILES = ["i18n.js", "widgets.js", "profiles.js", "lora-slots.js", "app.js", "prefs-import.js", "build-notes.js"].map(
   (name) => {
     const path = join(ROOT, "static", name);
     return { source: readFileSync(path, "utf8"), filename: pathToFileURL(path).href };

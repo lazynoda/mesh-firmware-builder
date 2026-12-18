@@ -18,7 +18,7 @@ const MANUAL = {
   USERPREFS_LORACONFIG_BANDWIDTH: "62",
   USERPREFS_LORACONFIG_SPREAD_FACTOR: "7",
   USERPREFS_LORACONFIG_CODING_RATE: "5",
-  USERPREFS_LORACONFIG_CHANNEL_NUM: "4",
+  USERPREFS_LORACONFIG_CHANNEL_NUM: "0",
   USERPREFS_LORACONFIG_OVERRIDE_FREQUENCY: "869.618",
 };
 const MANUAL_KEYS = Object.keys(MANUAL);
@@ -73,6 +73,15 @@ function uiRadio(page) {
     frequency: String(Number(page.$("loraOverrideFreq").value)),
   };
 }
+// An empty slot field in manual LoRa mode means 0 (automatic), which is what
+// the preview carries and the firmware runs.
+const rawUiRadio = uiRadio;
+uiRadio = (page) => {
+  const radio = rawUiRadio(page);
+  if (!radio.manual) return radio;
+  const shown = page.$("loraChannelNum").disabled ? "" : radio.slot;
+  return { ...radio, slot: shown === "" ? "0" : shown };
+};
 
 async function named(options = {}) {
   const page = await openBuilder(options);
@@ -92,7 +101,7 @@ describe("manual LoRa (the reported bug)", () => {
         bandwidthKhz: 62,
         spreadFactor: 7,
         codingRate: 5,
-        channelNum: 4,
+        channelNum: 0,
         overrideFrequencyMhz: 869.618,
       });
     });

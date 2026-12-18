@@ -36,7 +36,7 @@ jobs:
       - name: Unit tests
         run: |
           python -B -m coverage run --branch -m unittest discover -s tests -v
-          python -B -m coverage report --fail-under=100 --show-missing --include="meshtastic_builder/profiles.py"
+          python -B -m coverage report --fail-under=100 --show-missing --include="meshtastic_builder/profiles.py,meshtastic_builder/lora_slots.py,scripts/gen_lora_slots.py"
 
       - name: Frontend scripts parse
         run: for f in static/*.js; do node --check "$f"; done

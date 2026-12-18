@@ -115,6 +115,10 @@ frontend uses it to render controls and to gate behaviour by firmware version:
 - `artifactTtlDays`: added by the server from `MB_ARTIFACT_TTL_DAYS`, not from
   the JSON file. The page prints it next to the submit button and in the result
   panel, so the retention copy cannot drift from what cleanup actually enforces.
+- `loraSlots`: the whole generated frequency-slot table from
+  `data/lora_slots.json` (see [Advanced Build Options](build-options.md)), so the
+  page can look up the maximum slot for the selected firmware version, region
+  and preset or bandwidth without a second request.
 
 See [Advanced Build Options](build-options.md).
 
@@ -287,6 +291,17 @@ Validation:
   `<key> es demasiado grande.` without leaking Python's internal error.
 - Enum, range and byte-length rules apply per key (roles, regions, presets,
   rebroadcast mode, signature policy, TX power, intervals, MQTT fields).
+- With a preset (`codeOptions.customLora` absent), a
+  `USERPREFS_LORACONFIG_CHANNEL_NUM` value must be an integer from `0` to the
+  maximum slot for the build's firmware version, merged
+  `USERPREFS_CONFIG_LORA_REGION` (no region -> no check) and merged
+  `USERPREFS_LORACONFIG_MODEM_PRESET` (default `LONG_FAST` when absent), looked
+  up in the generated `data/lora_slots.json` table; `0` means automatic. A value
+  out of range returns `400` with
+  `El slot de frecuencia debe estar entre 0 y <max> para <región> + <preset>.`
+  and creates no build row. Regions or presets unknown to that version's table
+  are not checked. With `codeOptions.customLora` the field keeps its existing
+  `0..255` validation and no slot-table check runs.
 - `USERPREFS_CHANNEL_<n>_*` keys are accepted for `n` below the channel cap
   even when the tag template does not list them.
 - On `jentastic`, when `USERPREFS_BLOCK_POSITION_ON_EVENT_CHANNEL` is on (as the

@@ -107,6 +107,20 @@ class CompilerFlagTests(unittest.TestCase):
                 self.assertEqual(got["USERPREFS_LORACONFIG_OVERRIDE_FREQUENCY"], "869.525")
                 self.assertEqual(got["USERPREFS_CONFIG_LORA_REGION"], "meshtastic_Config_LoRaConfig_RegionCode_EU_868")
 
+    def test_compiler_flags_preset_slot_51_on_2_8_3_and_2_7_26(self):
+        prefs = dict(
+            BASE_PREFS,
+            USERPREFS_CONFIG_LORA_REGION="meshtastic_Config_LoRaConfig_RegionCode_US",
+            USERPREFS_LORACONFIG_MODEM_PRESET=f"{PRESET}MEDIUM_FAST",
+            USERPREFS_LORACONFIG_CHANNEL_NUM="51",
+        )
+        for fixture in ("meshtastic-v2.8.3", "meshtastic-v2.7.26"):
+            with self.subTest(fixture=fixture):
+                _merged, staged, _patches = staged_build(fixture, prefs, None)
+                got = defines(compiler_argv(fixture, staged))
+                self.assertEqual(got["USERPREFS_LORACONFIG_CHANNEL_NUM"], "51")
+                self.assertEqual(got["USERPREFS_LORACONFIG_MODEM_PRESET"], f"{PRESET}MEDIUM_FAST")
+
     def test_spain_sfn_profile_values_reach_compiler_on_2_8_3(self):
         profile = json.loads((ROOT / "profiles" / "spain-sfn.json").read_text(encoding="utf-8"))
         template = (ROOT / "tests" / "fixtures" / "frontend" / "meshtastic-v2.8.3.65961e2.userPrefs.jsonc").read_text(

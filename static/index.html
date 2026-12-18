@@ -131,6 +131,11 @@
                 <select id="modemPreset"></select>
                 <small id="presetDisabledHint" class="field-hint" data-i18n="step3.presetDisabled" hidden></small>
               </label>
+              <label>
+                <span data-i18n="step3.slot"></span>
+                <input id="loraChannelNum" type="number" min="1" step="1" inputmode="numeric">
+                <small id="loraChannelNumHint" class="field-hint"></small>
+              </label>
               <label data-pref-key="USERPREFS_LORACONFIG_TX_POWER">
                 <span data-i18n="step3.txPower"></span>
                 <input id="loraTxPower" type="number" min="0" max="30" placeholder="0">
@@ -173,11 +178,6 @@
                   <label>
                     <span data-i18n="step6.codingRate"></span>
                     <select id="loraCodingRate"></select>
-                  </label>
-                  <label>
-                    <span data-i18n="step6.channelNum"></span>
-                    <input id="loraChannelNum" type="number" min="0" max="255" value="0">
-                    <small class="field-hint" data-i18n="step6.channelNumHint"></small>
                   </label>
                   <label>
                     <span data-i18n="step6.overrideFreq"></span>
@@ -504,6 +504,7 @@
     <script src="/static/i18n.js"></script>
     <script src="/static/widgets.js"></script>
     <script src="/static/profiles.js"></script>
+    <script src="/static/lora-slots.js"></script>
     <script src="/static/app.js"></script>
     <script src="/static/prefs-import.js"></script>
     <script src="/static/build-notes.js"></script>

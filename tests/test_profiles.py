@@ -118,6 +118,92 @@ class ProfileValidationTests(unittest.TestCase):
         self.assertEqual(validate_profiles(ROOT), [])
         self.assertEqual(run_validate_profiles(ROOT), 0)
 
+    def test_validate_profiles_checks_slot_with_preset(self):
+        with tempfile.TemporaryDirectory() as tmp_name:
+            root = make_sandbox(Path(tmp_name))
+            shutil.copyfile(ROOT / "data" / "lora_slots.json", root / "data" / "lora_slots.json")
+            png = make_png(64, 64)
+            good = valid_profile_dict("Good Slot")
+            good["config"].update(
+                {
+                    "USERPREFS_CONFIG_LORA_REGION": "meshtastic_Config_LoRaConfig_RegionCode_US",
+                    "USERPREFS_LORACONFIG_MODEM_PRESET": "meshtastic_Config_LoRaConfig_ModemPreset_MEDIUM_FAST",
+                    "USERPREFS_LORACONFIG_CHANNEL_NUM": "51",
+                }
+            )
+            good["config"].pop("USERPREFS_LORACONFIG_USE_PRESET")
+            write_profile(root, "good-slot", good, png)
+            self.assertEqual(validate_profiles(root), [])
+
+            bad = valid_profile_dict("Bad Slot")
+            bad["config"].update(
+                {
+                    "USERPREFS_CONFIG_LORA_REGION": "meshtastic_Config_LoRaConfig_RegionCode_US",
+                    "USERPREFS_LORACONFIG_MODEM_PRESET": "meshtastic_Config_LoRaConfig_ModemPreset_MEDIUM_FAST",
+                    "USERPREFS_LORACONFIG_CHANNEL_NUM": "105",
+                }
+            )
+            bad["config"].pop("USERPREFS_LORACONFIG_USE_PRESET")
+            write_profile(root, "bad-slot", bad, png)
+            issues = validate_profiles(root)
+            self.assertIn(
+                ProfileIssue(
+                    "bad-slot.json",
+                    "USERPREFS_LORACONFIG_CHANNEL_NUM",
+                    "must be between 0 and 104 for US + MEDIUM_FAST",
+                ),
+                issues,
+            )
+
+            # Manual LoRa, absent region, unknown region/preset, non-string slot and
+            # non-digit slot values take their expected paths.
+            for stem, extra in (
+                ("manual-slot", {"USERPREFS_LORACONFIG_USE_PRESET": "false"}),
+                ("no-region-slot", {"USERPREFS_CONFIG_LORA_REGION": None}),
+                ("unknown-region-slot", {"USERPREFS_CONFIG_LORA_REGION": "meshtastic_Config_LoRaConfig_RegionCode_NOPE"}),
+                ("unknown-preset-slot", {"USERPREFS_LORACONFIG_MODEM_PRESET": "meshtastic_Config_LoRaConfig_ModemPreset_NOPE"}),
+                ("int-slot", {"USERPREFS_LORACONFIG_CHANNEL_NUM": 51}),
+                ("text-slot", {"USERPREFS_LORACONFIG_CHANNEL_NUM": "abc"}),
+            ):
+                payload = valid_profile_dict(stem)
+                payload["config"].update(
+                    {
+                        "USERPREFS_CONFIG_LORA_REGION": "meshtastic_Config_LoRaConfig_RegionCode_US",
+                        "USERPREFS_LORACONFIG_MODEM_PRESET": "meshtastic_Config_LoRaConfig_ModemPreset_MEDIUM_FAST",
+                        "USERPREFS_LORACONFIG_CHANNEL_NUM": "51",
+                    }
+                )
+                payload["config"].pop("USERPREFS_LORACONFIG_USE_PRESET")
+                payload["config"].update(extra)
+                write_profile(root, stem, payload, png)
+            issues = validate_profiles(root)
+            bad_reasons = {
+                item.file: item.reason
+                for item in issues
+                if item.key == "USERPREFS_LORACONFIG_CHANNEL_NUM" and item.reason.startswith("must be between")
+            }
+            self.assertNotIn("manual-slot.json", bad_reasons)
+            self.assertNotIn("no-region-slot.json", bad_reasons)
+            self.assertNotIn("unknown-region-slot.json", bad_reasons)
+            self.assertNotIn("unknown-preset-slot.json", bad_reasons)
+            self.assertIn("text-slot.json", bad_reasons)
+            self.assertNotIn("int-slot.json", bad_reasons)
+
+            # Region present without a preset uses the LONG_FAST default; 2 > 104 invalid.
+            default_preset = valid_profile_dict("Default Preset Slot")
+            default_preset["config"].update(
+                {
+                    "USERPREFS_CONFIG_LORA_REGION": "meshtastic_Config_LoRaConfig_RegionCode_US",
+                    "USERPREFS_LORACONFIG_CHANNEL_NUM": "51",
+                }
+            )
+            default_preset["config"].pop("USERPREFS_LORACONFIG_USE_PRESET")
+            write_profile(root, "default-preset-slot", default_preset, png)
+            self.assertNotIn(
+                "default-preset-slot.json",
+                {item.file for item in validate_profiles(root) if item.key == "USERPREFS_LORACONFIG_CHANNEL_NUM"},
+            )
+
     def test_issue_formatting_with_and_without_key(self):
         self.assertEqual(ProfileIssue("a.json", None, "bad").format(), "a.json: bad")
         self.assertEqual(ProfileIssue("a.json", "USERPREFS_X", "bad").format(), "a.json: USERPREFS_X: bad")

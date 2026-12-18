@@ -27,6 +27,7 @@ from .firmware import (
     resolve_supported_version,
 )
 from .jsonc import JsoncValidationError
+from .lora_slots import load_lora_slots
 from .profiles import serve_profile_icon, serve_profiles_api
 from .queue_eta import queue_view
 from .security import validate_public_token
@@ -154,6 +155,7 @@ class MeshtasticBuilderHandler(BaseHTTPRequestHandler):
                 options = load_build_options(self.config.root_dir)
                 # The page states the retention window next to the submit button.
                 options["artifactTtlDays"] = self.config.artifact_ttl_days
+                options["loraSlots"] = load_lora_slots(self.config.root_dir)
                 return self.json_response(options)
             if path == "/api/firmwares":
                 if not send_body:

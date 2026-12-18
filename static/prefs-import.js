@@ -247,12 +247,16 @@ function importCodeOptions(prefs, macros) {
   if (spec.customLora.usePresetMacro in macros) {
     $("customLoraEnabled").checked = macros[spec.customLora.usePresetMacro] === "false";
   }
+  const channelMacro = spec.customLora.fields.channelNum.macro;
+  if (channelMacro in macros) {
+    const value = macros[channelMacro];
+    $("loraChannelNum").value = value === null || value === undefined || String(value) === "0" ? "" : String(value);
+  }
   if (!$("customLoraEnabled").checked) return;
   const ids = {
     bandwidthKhz: "loraBandwidth",
     spreadFactor: "loraSpreadFactor",
     codingRate: "loraCodingRate",
-    channelNum: "loraChannelNum",
     overrideFrequencyMhz: "loraOverrideFreq",
   };
   for (const [name, field] of Object.entries(spec.customLora.fields)) {
@@ -293,6 +297,8 @@ function restoreFormSnapshot(snapshot) {
 
 function clearOptionalFieldsForImport() {
   for (const [, id] of IMPORT_TEXT_FIELDS) $(id).value = "";
+  $("loraChannelNum").value = "";
+  $("loraChannelNum").classList.remove("fieldError");
   $("mqttAddress").value = "";
   $("blePin").value = "";
   for (const [, id] of IMPORT_FLAG_FIELDS) $(id).checked = false;
@@ -441,6 +447,14 @@ function importMismatches({ prefs, macros }) {
     }
     if (key === spec?.okToMqtt.macro || key === spec?.okToMqtt.nativeMacro) {
       if (!state.codeOptionsAvailable || String($("okToMqtt").checked) !== String(importBool(value))) {
+        mismatched.push(shortPrefKey(key));
+      }
+      continue;
+    }
+    if (key === spec?.customLora.fields.channelNum.macro && !customLoraActive()) {
+      const expected = key in built ? built[key] : "";
+      const normalizedExpected = normalizeForCompare(expected === "" ? "0" : expected);
+      if (normalizedExpected !== normalizeForCompare(value === "0" ? "0" : value)) {
         mismatched.push(shortPrefKey(key));
       }
       continue;

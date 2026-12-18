@@ -162,6 +162,122 @@ user's region is not checked; the UI shows a warning instead. Explicit MHz
 frequency overrides are deliberately not offered because a slot index cannot
 leave the region band plan while a raw frequency can.
 
+## Frequency Slot
+
+The LoRa block has one **Frequency slot** / **Slot de frecuencia** field
+(`#loraChannelNum`) right under the modem preset select. It is shared by preset
+mode and custom LoRa mode:
+
+- With a preset (custom LoRa unticked), an empty field leaves
+  `USERPREFS_LORACONFIG_CHANNEL_NUM` out of the preview and `prefsJsonc`, so the
+  firmware derives the slot from the channel name. A value `N` writes
+  `"USERPREFS_LORACONFIG_CHANNEL_NUM": "N"` as a normal pref next to the preset
+  key. The page refuses values that are not integers or are outside `1..max`.
+- With custom LoRa ticked, the same field feeds `codeOptions.customLora.channelNum`
+  (empty -> `0`, which the firmware reads as automatic) and the macro is written
+  once by the code-option expansion. Override frequency makes the slot inert:
+  the hint says it is ignored and only the `1..255` range is checked.
+- The hint shows the live maximum for the selected region and preset or
+  bandwidth; when the preset does not fit the region (`max = 0`, e.g. EU_868 +
+  a 500 kHz preset) the field is disabled. An unknown version/region/key falls
+  back to `255` and the plain "Empty = automatic" hint.
+
+### The slot table
+
+`data/lora_slots.json` is **generated, never hand-edited** (its `generatedBy`
+field records the tags). It has one entry per firmware version range:
+
+```json
+{
+  "generatedBy": "python3 scripts/gen_lora_slots.py --write <tag> <tag> ...",
+  "entries": [
+    {
+      "sinceFirmwareVersion": "2.6.4",
+      "slots": {
+        "US": {
+          "LONG_FAST": 104,
+          "MEDIUM_FAST": 104,
+          "bw31": 832,
+          "bw62": 416,
+          "bw125": 208,
+          "bw250": 104,
+          "bw500": 52
+        }
+      }
+    }
+  ]
+}
+```
+
+`entries` is sorted ascending by `sinceFirmwareVersion`. A build looks up the
+entry with the greatest `sinceFirmwareVersion` at or below the selected build's
+`x.y.z` (for a branch firmware, the one read from `version.properties`). Region
+and preset keys are the enum suffixes the page uses (`US`, `EU_868`,
+`MEDIUM_FAST`, ...); `bw<code>` keys are the custom-LoRa bandwidth codes from
+`data/build_options.json`, converted with the firmware's own `bwCodeToKHz`
+(`31` -> `31.25`, `62` -> `62.5`).
+
+The script `scripts/gen_lora_slots.py` is standard-library only and parses
+`src/mesh/RadioInterface.cpp` (the `RDEF` region table and region profiles) and
+`src/mesh/MeshRadio.h` (preset bandwidths and `bwCodeToKHz`) from the firmware
+source. It reproduces the firmware's **float32** arithmetic at every step:
+
+- Firmware `< 2.8.0` (old `applyModemConfig` formula):
+  `floor((freqEnd - freqStart) / (spacing + bw/1000))`, with `spacing` from the
+  `RDEF` row and `padding = 0`.
+- Firmware `>= 2.8.0` (`frequencySlotCount` / `applyModemConfig` formula):
+  `round((freqEnd - freqStart + spacing) / (spacing + 2*padding + bw/1000))`,
+  using the region profile's `spacing` and `padding`. Wide regions (`wideLora`,
+  such as `LORA_24`) use the preset's wide bandwidth; custom `bw` keys use the
+  code's kHz for every region.
+- In both formulas, when the region span is smaller than one slot width the
+  count is `0` (the firmware refuses/clamps that bandwidth). Counts are never
+  negative, so `round` is `floor(x + 0.5)`.
+
+The generator fails loudly (exit 2, one line) on any region/profile/preset or
+bandwidth construct it cannot parse instead of guessing. `UNSET` is skipped.
+
+Regenerate the table with network access (run it over every upstream tag
+the builder offers, plus `v2.6.4.b89355f`, the oldest version that has code
+options):
+
+```bash
+python3 scripts/gen_lora_slots.py --write <tag> <tag> ...
+```
+
+For example:
+
+```bash
+python3 scripts/gen_lora_slots.py --write v2.6.4.b89355f v2.7.26.54e0d8d v2.8.3.65961e2
+```
+
+Check a fork, branch head or commit against the checked-in table:
+
+```bash
+python3 scripts/gen_lora_slots.py --check <repo>@<ref> <repo>@<ref> ...
+```
+
+For example:
+
+```bash
+python3 scripts/gen_lora_slots.py --check derpyspike/jentastic@v2.8.301 lazynoda/meshtastic-firmware@nodastic
+```
+
+`--write` dedupes consecutive identical tables, records the first tag's
+`x.y.z` for each run and refuses two tags with the same `x.y.z` but different
+tables (`--out` overrides the output path). `--check` recomputes each
+`repo@ref`; a ref without an `x.y.z` reads `version.properties` at that ref.
+It prints one `REPO@REF REGION KEY fork=N table=M` line per difference
+(`table=missing` when absent) and exits 1, or prints
+`REPO@REF OK (N regions)` and exits 0 when clean (`--table` overrides the
+checked-in table path). The server enforces the same rule for preset builds:
+when `prefsJsonc` carries `USERPREFS_LORACONFIG_CHANNEL_NUM`, the value must be
+`0..max` for the merged region and preset (default `LONG_FAST`) at the build's
+firmware version; out of range returns `400` and creates no row. With
+`codeOptions.customLora` the existing `customLora.channelNum` validation is
+unchanged. `validate-profiles` checks a preset profile's slot against the newest
+table entry.
+
 ## Version Support
 
 `data/build_options.json` carries these version fences:

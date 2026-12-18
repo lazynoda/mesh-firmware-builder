@@ -80,13 +80,15 @@ on demand. It has three jobs:
 
 - **Tests:** the unit tests on Python 3.12 (the image's version) under
   `coverage run --branch` with 100% line and branch coverage enforced on
-  `meshtastic_builder/profiles.py` (including a test that keeps
+  `meshtastic_builder/profiles.py`, `meshtastic_builder/lora_slots.py` and
+  `scripts/gen_lora_slots.py` (including tests that keep
   `GET /api/profiles`, `GET /profiles/<id>.png` and `validate-profiles` wired
-  through the real handler and CLI), `node --check` on `static/*.js`, the
-  frontend option and profile tests (with Node 22 built-in coverage enforcing
-  100% lines and branches on `static/profiles.js`, and failing when
-  `static/profiles.js` is absent from the coverage report), `bash -n` on
-  `docker/*.sh`, and `data/*.json` must parse.
+  through the real handler and CLI, and offline fixture tests for the slot
+  generator), `node --check` on `static/*.js`, the frontend option, profile and
+  slot tests (with Node 22 built-in coverage enforcing 100% lines and branches
+  on `static/profiles.js` and `static/lora-slots.js`, and failing when either
+  file is absent from the coverage report), `bash -n` on `docker/*.sh`, and
+  `data/*.json` must parse.
 - **Profiles:** runs `python -B -m meshtastic_builder validate-profiles` against
   every profile in `profiles/`.
 - **Image:** `docker compose config`, builds the web image from `Dockerfile`,
@@ -129,6 +131,10 @@ to the build pipeline still need a real build on the VM.
 - Device picker search matching board id and PlatformIO environment while keeping other comboboxes label-only.
 - Jentastic event-channel position block requiring a 16- or 32-byte channel 0 PSK (form, API and compiler static-assertion classifier).
 - Per-build ccache reuse parsing, build page display, `mark-warm` CLI / `warm_marks` table, DB column migration and warm/cold queue ETAs.
+- Frequency slot table generation from firmware excerpts (float32 formulas,
+  dedupe, doctored `--check`), lookup by firmware version, server and profile
+  slot validation, page hints/validation/import, and the real-server slot
+  round trip.
 
 ## Test Files
 
@@ -145,10 +151,13 @@ to the build pipeline still need a real build on the VM.
 - `tests/test_firmware_versions.py`
 - `tests/test_health.py`
 - `tests/test_jsonc.py`
+- `tests/test_gen_lora_slots.py` (offline excerpts in `tests/fixtures/lora_slots/`)
+- `tests/test_lora_slots.py`
 - `tests/test_profiles.py`
 - `tests/test_queue_eta.py`
 - `tests/test_security.py`
 - `tests/test_submissions.py`
+- `tests/frontend/slots.test.mjs`
 
 ## Why Fake Mode Exists
 
