@@ -279,6 +279,12 @@ Validation:
   `{` must be byte arrays, other strings may not contain quotes, backslashes,
   `$`, backticks or control characters, and values that would reach the compiler
   unquoted as numbers must use ASCII digits (`0-9`) only.
+- Fixed GPS values (`USERPREFS_FIXED_GPS_LAT`, `USERPREFS_FIXED_GPS_LON` and
+  `USERPREFS_FIXED_GPS_ALT`) are validated after trimming outer spaces and tabs,
+  so stored values are the trimmed ones.
+- Integer values on keys without a dedicated numeric range rule are capped at 18
+  digits; longer integer values or plain-integer strings are refused with
+  `<key> es demasiado grande.` without leaking Python's internal error.
 - Enum, range and byte-length rules apply per key (roles, regions, presets,
   rebroadcast mode, signature policy, TX power, intervals, MQTT fields).
 - `USERPREFS_CHANNEL_<n>_*` keys are accepted for `n` below the channel cap

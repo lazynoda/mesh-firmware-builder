@@ -6,6 +6,18 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- `POST /api/builds` answers a normal `400` instead of a `500` or Python's
+  internal text for a custom LoRa decimal field holding an integer over 18
+  digits or a non-finite number, a `prefsJsonc` nested too deep, and a request
+  body with a non-numeric `Content-Length`, invalid UTF-8 or a number too long
+  to parse. Unexpected server errors answer `Error interno.` and log the
+  traceback instead of returning the exception text. userPrefs keys that are
+  not text and have no numeric range rule refuse integers over 18 digits
+  (`es demasiado grande`), and the five open-ended interval keys give that
+  message instead of `debe ser un numero entero` (Refs #12).
+
 ## [1.12.0] - 2026-12-18
 
 ### Added

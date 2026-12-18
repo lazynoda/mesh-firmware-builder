@@ -484,12 +484,12 @@ class JsoncTests(unittest.TestCase):
             (
                 "USERPREFS_CONFIG_GPS_UPDATE_INTERVAL",
                 long_digits,
-                "La clave USERPREFS_CONFIG_GPS_UPDATE_INTERVAL debe ser un numero entero.",
+                "USERPREFS_CONFIG_GPS_UPDATE_INTERVAL es demasiado grande.",
             ),
             (
                 "USERPREFS_CONFIG_DEVICE_NODE_INFO_BROADCAST_SECS",
                 long_digits,
-                "La clave USERPREFS_CONFIG_DEVICE_NODE_INFO_BROADCAST_SECS debe ser un numero entero.",
+                "USERPREFS_CONFIG_DEVICE_NODE_INFO_BROADCAST_SECS es demasiado grande.",
             ),
             ("USERPREFS_FIXED_GPS_LAT", long_digits, "USERPREFS_FIXED_GPS_LAT debe estar entre -90.0 y 90.0."),
         )

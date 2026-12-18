@@ -390,6 +390,8 @@ def parse_jsonc(text: str) -> Any:
         raise JsoncValidationError(f"JSONC invalido: {exc.msg} en linea {exc.lineno}.") from exc
     except ValueError as exc:
         raise JsoncValidationError("JSONC invalido: numero fuera de rango.") from exc
+    except RecursionError as exc:
+        raise JsoncValidationError("JSONC invalido.") from exc
 
 
 def extract_userpref_keys(template_text: str) -> set[str]:
@@ -484,7 +486,7 @@ def validate_userpref_value(key: str, value: Any, max_channels: int = 3) -> None
         except _IntTooLongError as exc:
             if high is not None:
                 raise JsoncValidationError(f"{key} debe estar {limit}.") from exc
-            raise
+            raise JsoncValidationError(f"{key} es demasiado grande.") from exc
         if number < low or (high is not None and number > high):
             raise JsoncValidationError(f"{key} debe estar {limit}.")
     if key in FLOAT_RANGE_KEYS:
@@ -554,6 +556,18 @@ def validate_userpref_value(key: str, value: Any, max_channels: int = 3) -> None
         and _reaches_compiler_unquoted(value)
     ):
         raise JsoncValidationError(f"El valor de {key} solo puede usar digitos ASCII (0-9).")
+    if (
+        not is_string_key(key)
+        and key not in INT_RANGE_KEYS
+        and key not in FLOAT_RANGE_KEYS
+        and key not in SIGNED_INT_RANGE_KEYS
+        and key != "USERPREFS_CHANNELS_TO_WRITE"
+        and not CHANNEL_PRECISION_RE.match(key)
+    ):
+        if isinstance(value, int) and not isinstance(value, bool) and abs(value) >= 10**MAX_INT_DIGITS:
+            raise JsoncValidationError(f"{key} es demasiado grande.")
+        if isinstance(value, str) and PLAIN_INT_RE.match(value) and len(value.lstrip("-")) > MAX_INT_DIGITS:
+            raise JsoncValidationError(f"{key} es demasiado grande.")
 
 
 def validate_and_normalize_userprefs(

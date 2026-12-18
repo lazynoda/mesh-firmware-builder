@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import mimetypes
 import time
 from http import HTTPStatus
@@ -32,6 +33,7 @@ from .security import validate_public_token
 from .submissions import create_build_submission
 
 
+LOGGER = logging.getLogger(__name__)
 RATE_LIMIT: dict[str, list[float]] = {}
 
 VERSION_PLACEHOLDER = b"__MB_VERSION__"
@@ -197,8 +199,9 @@ class MeshtasticBuilderHandler(BaseHTTPRequestHandler):
             return self.error_response(HTTPStatus.BAD_GATEWAY, str(exc))
         except ValueError as exc:
             return self.error_response(HTTPStatus.BAD_REQUEST, str(exc))
-        except Exception as exc:  # noqa: BLE001
-            return self.error_response(HTTPStatus.INTERNAL_SERVER_ERROR, f"Error interno: {exc}")
+        except Exception:  # noqa: BLE001
+            LOGGER.exception("Unhandled error handling GET %s", self.path)
+            return self.error_response(HTTPStatus.INTERNAL_SERVER_ERROR, "Error interno.")
 
     def do_POST(self) -> None:  # noqa: N802
         parsed = urlparse(self.path)
@@ -220,8 +223,9 @@ class MeshtasticBuilderHandler(BaseHTTPRequestHandler):
             return self.error_response(HTTPStatus.NOT_FOUND, "Ruta no encontrada.")
         except (ValueError, JsoncValidationError, FirmwareLookupError) as exc:
             return self.error_response(HTTPStatus.BAD_REQUEST, str(exc))
-        except Exception as exc:  # noqa: BLE001
-            return self.error_response(HTTPStatus.INTERNAL_SERVER_ERROR, f"Error interno: {exc}")
+        except Exception:  # noqa: BLE001
+            LOGGER.exception("Unhandled error handling POST %s", self.path)
+            return self.error_response(HTTPStatus.INTERNAL_SERVER_ERROR, "Error interno.")
 
     def client_ip(self) -> str:
         if self.config.trust_proxy:
@@ -242,11 +246,17 @@ class MeshtasticBuilderHandler(BaseHTTPRequestHandler):
         RATE_LIMIT[ip] = entries
 
     def read_json_body(self) -> dict[str, Any]:
-        length = int(self.headers.get("Content-Length", "0"))
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+        except ValueError as exc:
+            raise ValueError("Cuerpo de peticion invalido.") from exc
         if length <= 0 or length > 200000:
             raise ValueError("Cuerpo de peticion invalido.")
-        raw = self.rfile.read(length).decode("utf-8")
-        payload = json.loads(raw)
+        try:
+            raw = self.rfile.read(length).decode("utf-8")
+            payload = json.loads(raw)
+        except (ValueError, RecursionError) as exc:
+            raise ValueError("Cuerpo de peticion invalido.") from exc
         if not isinstance(payload, dict):
             raise ValueError("La peticion debe ser un objeto JSON.")
         return payload

@@ -1,9 +1,12 @@
 from __future__ import annotations
 
 import json
+import math
 import re
 from pathlib import Path
 from typing import Any, Iterable
+
+from .jsonc import MAX_INT_DIGITS
 
 
 VERSION_RE = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)")
@@ -93,9 +96,15 @@ def _float_field(payload: dict[str, Any], key: str, spec: dict[str, Any]) -> flo
     value = payload.get(key, spec["default"])
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise ValueError(f"La opcion {key} debe ser un numero.")
+    range_message = f"La opcion {key} debe estar entre {spec['min']} y {spec['max']}."
+    if isinstance(value, int):
+        if abs(value) >= 10**MAX_INT_DIGITS:
+            raise ValueError(range_message)
+    elif not math.isfinite(value):
+        raise ValueError(range_message)
     value = float(value)
     if value < spec["min"] or value > spec["max"]:
-        raise ValueError(f"La opcion {key} debe estar entre {spec['min']} y {spec['max']}.")
+        raise ValueError(range_message)
     return round(value, 4)
 
 
