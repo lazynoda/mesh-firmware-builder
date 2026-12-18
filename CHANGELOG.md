@@ -31,6 +31,10 @@ All notable changes to this project are documented here. The format follows
   (`es demasiado grande`), and the five open-ended interval keys give that
   message instead of `debe ser un numero entero` (Refs #12).
 
+- On screens up to 720 px wide, the "Elegir perfil" / "Choose profile" and
+  "Importar userPrefs" / "Import userPrefs" buttons are at least 44 px tall;
+  wider screens are unchanged.
+
 ## [1.12.0] - 2026-12-18
 
 ### Added

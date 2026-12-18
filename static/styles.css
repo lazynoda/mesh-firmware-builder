@@ -1114,6 +1114,10 @@ input[type="checkbox"] {
   .submit-cell .btn {
     width: 100%;
   }
+  #openImport,
+  #openProfile {
+    min-height: 44px;
+  }
 }
 
 /* Result */
