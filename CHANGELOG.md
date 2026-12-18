@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.11.0] - 2026-12-18
+
 ### Added
 
 - Succeeded builds now record their ccache reuse (`cacheHits` / `cacheTotal` on
@@ -46,6 +48,19 @@ All notable changes to this project are documented here. The format follows
   digits on every `userPrefs.jsonc` key, fixed GPS values are validated as
   stored (outer spaces and tabs trimmed), and over-long values on the keys the
   builder checks as numbers get that key's normal error.
+
+### Upgrading
+
+- Automatic database migration when `web` and `worker` start: adds the
+  `ccache_hits` and `ccache_total` columns to `build_requests`, the `warm_marks`
+  table and the `idx_build_requests_status_finished` index. Existing rows are not
+  rewritten. Back up the database first.
+- Builder image: no rebuild needed (`docker/` is unchanged; cache figures are
+  read from the build log the worker already collects).
+- Rebuild and restart `web` and `worker`.
+- Builds finished before 1.11.0 show no cache figures on their page. They still
+  count for the warm/cold queue estimate, like any finished build of the same
+  board and firmware commit.
 
 ## [1.10.0] - 2026-12-09
 
@@ -636,6 +651,7 @@ First tagged release: the version running on
 
 - AGPL-3.0-only. The firmware patches stay under GPL-3.0.
 
+[1.11.0]: https://github.com/lazynoda/mesh-firmware-builder/compare/v1.10.0...v1.11.0
 [1.10.0]: https://github.com/lazynoda/mesh-firmware-builder/compare/v1.9.0...v1.10.0
 [1.9.0]: https://github.com/lazynoda/mesh-firmware-builder/compare/v1.8.0...v1.9.0
 [1.8.0]: https://github.com/lazynoda/mesh-firmware-builder/compare/v1.7.0...v1.8.0
