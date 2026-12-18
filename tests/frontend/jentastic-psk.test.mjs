@@ -158,6 +158,45 @@ describe("Jentastic event-channel PSK rule", () => {
     assert.equal(page.$("statusText").textContent, "Listo.");
   });
 
+  test("fixing another status error while the channel 0 key refusal is active restores the refusal text", async () => {
+    const page = await namedJentastic();
+    const posts = wireSubmitCapture(page);
+    page.set("blockPositionOnEvent", true);
+
+    await page.global("submitBuild(new Event('submit', { cancelable: true }))");
+    assert.equal(posts.length, 0);
+    assert.equal(page.$("channel0PskError").hidden, false);
+    assert.equal(page.statusError(), MSG_ES);
+
+    // Clear the long name and submit -> owner-names error replaces the status line.
+    page.set("longName", "");
+    await page.global("submitBuild(new Event('submit', { cancelable: true }))");
+    assert.equal(posts.length, 0);
+    assert.equal(page.$("channel0PskError").hidden, false);
+    assert.equal(page.statusError(), page.global('t("error.ownerNames")'));
+    assert.notEqual(page.statusError(), MSG_ES);
+
+    // Type the name back -> status line restores the active refusal text, not the stale error or "Listo.".
+    page.set("longName", "Nodo Test");
+    assert.equal(page.$("channel0PskError").hidden, false);
+    assert.equal(page.statusError(), MSG_ES);
+    assert.equal(page.$("statusText").textContent, MSG_ES);
+
+    // Switch ES -> EN -> EN refusal text.
+    page.global('setLang("en")');
+    assert.equal(page.$("channel0PskError").hidden, false);
+    assert.equal(page.statusError(), MSG_EN);
+    assert.equal(page.$("statusText").textContent, MSG_EN);
+
+    // Fix the key -> status clears to "Ready.".
+    const pskInput = page.document.querySelector('.channel-row[data-index="0"] input[data-field="psk"]');
+    pskInput.value = KEY_16_B64;
+    page.fire(pskInput, "input");
+    assert.equal(page.$("channel0PskError").hidden, true);
+    assert.equal(page.statusError(), null);
+    assert.equal(page.$("statusText").textContent, "Ready.");
+  });
+
   test("the option counts as on only for a non-zero integer, as the firmware sees it (\"00\" does not block)", async () => {
     const page = await namedJentastic();
     const cases = [

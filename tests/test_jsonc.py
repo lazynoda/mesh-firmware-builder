@@ -3,6 +3,7 @@ import unittest
 
 from meshtastic_builder.jsonc import (
     JsoncValidationError,
+    _parse_int_string,
     extract_userpref_keys,
     parse_jsonc,
     validate_and_merge_userprefs,
@@ -233,6 +234,51 @@ class JsoncTests(unittest.TestCase):
                 {"USERPREFS_CHANNELS_TO_WRITE"},
                 1000,
             )
+
+    def test_parse_int_string_accepts_only_ascii_digits(self):
+        for raw, expected in (
+            ("0", 0),
+            ("00", 0),
+            ("1", 1),
+            ("01", 1),
+            ("42", 42),
+            (0, 0),
+            (7, 7),
+        ):
+            with self.subTest(accepted=raw):
+                self.assertEqual(_parse_int_string(raw, "USERPREFS_TEST"), expected)
+
+        for raw in (
+            "١",  # Arabic-Indic digit 1
+            "٠",  # Arabic-Indic digit 0
+            "١٢",  # Arabic-Indic digits 12
+            "²",  # Superscript 2
+            "¹",  # Superscript 1
+            "１",  # Fullwidth digit 1
+            "０",  # Fullwidth digit 0
+            "",
+            "-1",
+            " 1",
+            "1 ",
+            "1.0",
+            True,
+            False,
+            None,
+        ):
+            with self.subTest(rejected=raw):
+                with self.assertRaisesRegex(JsoncValidationError, "debe ser un numero entero"):
+                    _parse_int_string(raw, "USERPREFS_TEST")
+
+        for key in (
+            "USERPREFS_BLOCK_POSITION_ON_EVENT_CHANNEL",
+            "USERPREFS_LORACONFIG_TX_POWER",
+            "USERPREFS_CHANNELS_TO_WRITE",
+            "USERPREFS_CHANNEL_0_PRECISION",
+        ):
+            for bad in ("١", "²", "１"):
+                with self.subTest(key=key, value=bad):
+                    with self.assertRaisesRegex(JsoncValidationError, "debe ser un numero entero"):
+                        validate_userpref_value(key, bad)
 
 
 class HardeningTests(unittest.TestCase):

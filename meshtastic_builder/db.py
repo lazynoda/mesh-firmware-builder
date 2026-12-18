@@ -93,6 +93,9 @@ CREATE INDEX IF NOT EXISTS idx_build_requests_status_created
 
 CREATE INDEX IF NOT EXISTS idx_build_requests_expires
   ON build_requests(status, expires_at);
+
+CREATE INDEX IF NOT EXISTS idx_build_requests_status_finished
+  ON build_requests(status, finished_at, id);
 """
 
 

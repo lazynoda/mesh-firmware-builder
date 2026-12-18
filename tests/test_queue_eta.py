@@ -1,3 +1,4 @@
+import sqlite3
 import tempfile
 import unittest
 from dataclasses import replace
@@ -9,7 +10,14 @@ from unittest import mock
 from meshtastic_builder import queue_eta
 from meshtastic_builder.app import MeshtasticBuilderHandler
 from meshtastic_builder.config import load_config
-from meshtastic_builder.db import connection, create_build_request, get_build_by_token, upsert_warm_mark, utc_now
+from meshtastic_builder.db import (
+    connection,
+    create_build_request,
+    get_build_by_token,
+    initialize_database,
+    upsert_warm_mark,
+    utc_now,
+)
 from meshtastic_builder.queue_eta import DEFAULT_SECONDS, queue_view
 
 FAMILIES = {"nrf52": "nrf52840", "rak4631": "nrf52840", "heltec-v3": "esp32s3", "tbeam": "esp32"}
@@ -473,6 +481,186 @@ class StatusEndpointTests(unittest.TestCase):
             self.assertEqual(handler.payload["queue"]["ahead"], 0)
             self.assertIn("remainingSeconds", handler.payload["queue"])
             self.assertNotIn("prefs", str(handler.payload["queue"]))
+
+
+class HistoryIndexTests(unittest.TestCase):
+    BASE_SCHEMA = """
+    CREATE TABLE firmware_versions (
+      firmware_id TEXT NOT NULL DEFAULT 'meshtastic',
+      tag TEXT NOT NULL,
+      sha TEXT NOT NULL,
+      release_name TEXT,
+      published_at TEXT,
+      supported INTEGER NOT NULL DEFAULT 1,
+      smoke_test_status TEXT NOT NULL DEFAULT 'untested',
+      last_checked_at TEXT NOT NULL,
+      revoked INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY (firmware_id, tag)
+    );
+    CREATE TABLE build_requests (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      public_token TEXT NOT NULL UNIQUE,
+      device_id TEXT NOT NULL,
+      platformio_env TEXT NOT NULL,
+      firmware_tag TEXT NOT NULL,
+      firmware_sha TEXT NOT NULL,
+      prefs_jsonc TEXT NOT NULL,
+      prefs_hash TEXT NOT NULL,
+      code_options TEXT,
+      firmware_id TEXT NOT NULL DEFAULT 'meshtastic',
+      firmware_version TEXT,
+      device_label TEXT,
+      status TEXT NOT NULL CHECK (status IN ('queued', 'running', 'succeeded', 'failed', 'expired')),
+      attempts INTEGER NOT NULL DEFAULT 0,
+      artifact_path TEXT,
+      artifact_sha256 TEXT,
+      artifact_size_bytes INTEGER,
+      error_message TEXT,
+      error_code TEXT,
+      build_log TEXT,
+      worker_id TEXT,
+      ccache_hits INTEGER,
+      ccache_total INTEGER,
+      created_at TEXT NOT NULL,
+      started_at TEXT,
+      finished_at TEXT,
+      expires_at TEXT
+    );
+    CREATE TABLE warm_marks (
+      firmware_id TEXT NOT NULL,
+      firmware_sha TEXT NOT NULL,
+      platformio_env TEXT NOT NULL,
+      marked_at TEXT NOT NULL,
+      PRIMARY KEY (firmware_id, firmware_sha, platformio_env)
+    );
+    CREATE TABLE board_catalogs (
+      firmware_id TEXT NOT NULL,
+      sha TEXT NOT NULL,
+      devices_json TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      PRIMARY KEY (firmware_id, sha)
+    );
+    CREATE INDEX idx_build_requests_status_created
+      ON build_requests(status, created_at);
+    CREATE INDEX idx_build_requests_expires
+      ON build_requests(status, expires_at);
+    """
+
+    def test_fresh_database_has_status_finished_index(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            config = temp_config(Path(tmp))
+            initialize_database(config)
+            with connection(config) as conn:
+                indexes = {
+                    row["name"]
+                    for row in conn.execute(
+                        "SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'build_requests'"
+                    ).fetchall()
+                }
+                cols = [
+                    row["name"]
+                    for row in conn.execute("PRAGMA index_info(idx_build_requests_status_finished)").fetchall()
+                ]
+            self.assertIn("idx_build_requests_status_finished", indexes)
+            self.assertEqual(cols, ["status", "finished_at", "id"])
+
+    def test_existing_base_database_gets_status_finished_index_with_rows_intact(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            config = temp_config(Path(tmp))
+            config.db_path.parent.mkdir(parents=True, exist_ok=True)
+            token = "base_token_" + ("a" * 32)
+            conn = sqlite3.connect(config.db_path)
+            conn.executescript(self.BASE_SCHEMA)
+            conn.execute(
+                """
+                INSERT INTO build_requests
+                  (public_token, device_id, platformio_env, firmware_tag, firmware_sha,
+                   prefs_jsonc, prefs_hash, status, created_at, started_at, finished_at)
+                VALUES (?, 'tbeam', 'tbeam', 'v2.8.3', ?, '{}', 'h', 'succeeded',
+                        '2026-12-01T00:00:00+00:00', '2026-12-01T00:01:00+00:00', '2026-12-01T00:05:00+00:00')
+                """,
+                (token, "a" * 40),
+            )
+            conn.commit()
+            conn.close()
+
+            initialize_database(config)
+            initialize_database(config)
+
+            with connection(config) as db:
+                indexes = {
+                    row["name"]
+                    for row in db.execute(
+                        "SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'build_requests'"
+                    ).fetchall()
+                }
+            self.assertIn("idx_build_requests_status_finished", indexes)
+
+            row = get_build_by_token(config, token)
+            self.assertIsNotNone(row)
+            self.assertEqual(row["device_id"], "tbeam")
+            self.assertEqual(row["status"], "succeeded")
+            self.assertEqual(row["finished_at"], "2026-12-01T00:05:00+00:00")
+
+    def test_completed_rows_explain_query_plan_uses_status_finished_index(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            config = temp_config(Path(tmp))
+            initialize_database(config)
+            with connection(config) as conn:
+                conn.executemany(
+                    """
+                    INSERT INTO build_requests
+                      (public_token, device_id, platformio_env, firmware_tag, firmware_sha,
+                       prefs_jsonc, prefs_hash, status, created_at, started_at, finished_at)
+                    VALUES (?, 'tbeam', 'tbeam', 'v2.8.3', ?, '{}', 'h', ?, ?, ?, ?)
+                    """,
+                    [
+                        (
+                            f"tok_{i:04d}",
+                            "a" * 40,
+                            "succeeded" if i % 2 == 0 else "expired",
+                            f"2026-12-01T00:{i // 60:02d}:{i % 60:02d}+00:00",
+                            f"2026-12-01T00:{i // 60:02d}:{i % 60:02d}+00:00",
+                            f"2026-12-01T01:{i // 60:02d}:{i % 60:02d}+00:00",
+                        )
+                        for i in range(50)
+                    ],
+                )
+                completed_plan = [
+                    row["detail"]
+                    for row in conn.execute(
+                        """
+                        EXPLAIN QUERY PLAN
+                        SELECT id, firmware_id, firmware_sha, platformio_env, finished_at
+                        FROM build_requests
+                        WHERE status IN ('succeeded', 'expired')
+                          AND finished_at IS NOT NULL
+                        ORDER BY finished_at DESC, id DESC
+                        LIMIT ?
+                        """,
+                        (queue_eta.WARM_HISTORY_LIMIT,),
+                    ).fetchall()
+                ]
+                history_plan = [
+                    row["detail"]
+                    for row in conn.execute(
+                        """
+                        EXPLAIN QUERY PLAN
+                        SELECT id, firmware_id, firmware_sha, platformio_env, started_at, finished_at
+                        FROM build_requests
+                        WHERE status IN ('succeeded', 'expired')
+                          AND started_at IS NOT NULL AND finished_at IS NOT NULL
+                        ORDER BY finished_at DESC, id DESC
+                        LIMIT ?
+                        """,
+                        (queue_eta.HISTORY_LIMIT,),
+                    ).fetchall()
+                ]
+
+            for label, plan in (("completed_rows", completed_plan), ("history_rows", history_plan)):
+                joined = "\n".join(plan)
+                self.assertIn("idx_build_requests_status_finished", joined, label)
+                self.assertNotIn("SCAN build_requests", joined, label)
 
 
 if __name__ == "__main__":

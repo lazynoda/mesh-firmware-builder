@@ -243,7 +243,7 @@ Validation:
 - `USERPREFS_CHANNEL_<n>_*` keys are accepted for `n` below the channel cap
   even when the tag template does not list them.
 - On `jentastic`, when `USERPREFS_BLOCK_POSITION_ON_EVENT_CHANNEL` is on (as the
-  firmware sees it: an integer, or a digit-only string, that is non-zero, so
+  firmware sees it: an integer, or an ASCII digit-only string, that is non-zero, so
   `"00"` is off and `"01"` is on) and
   `USERPREFS_CHANNEL_0_PSK` is defined, its byte array length must be 16 or 32
   bytes; otherwise the request is refused with `400`.

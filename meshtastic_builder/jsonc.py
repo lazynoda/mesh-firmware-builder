@@ -407,7 +407,7 @@ def _parse_int_string(value: Any, key: str) -> int:
         raise JsoncValidationError(f"La clave {key} debe ser un numero entero.")
     if isinstance(value, int):
         return value
-    if isinstance(value, str) and value.isdigit():
+    if isinstance(value, str) and value.isascii() and value.isdigit():
         return int(value)
     raise JsoncValidationError(f"La clave {key} debe ser un numero entero.")
 

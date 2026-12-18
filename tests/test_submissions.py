@@ -379,6 +379,16 @@ class SubmissionTests(unittest.TestCase):
                 self.assertNotEqual(resp, {"error": JENTASTIC_EVENT_CHANNEL_PSK_ERROR})
                 self.assertEqual(count_rows(), before)
 
+                # Non-ASCII digits (e.g. Arabic-Indic "١") are refused with the integer error, not the PSK rule.
+                before = count_rows()
+                status, resp = post_api(make_payload("jentastic", "١", byte_array(1)))
+                self.assertEqual(status, HTTPStatus.BAD_REQUEST)
+                self.assertEqual(
+                    resp,
+                    {"error": "La clave USERPREFS_BLOCK_POSITION_ON_EVENT_CHANNEL debe ser un numero entero."},
+                )
+                self.assertEqual(count_rows(), before)
+
     def test_event_channel_block_is_on_iff_the_firmware_sees_a_nonzero_integer(self):
         from meshtastic_builder.submissions import block_position_on_event_channel
 
@@ -388,6 +398,9 @@ class SubmissionTests(unittest.TestCase):
             (0, False),
             ("", False),
             (None, False),  # absent
+            ("١", False),  # Arabic-Indic digit
+            ("²", False),  # superscript digit
+            ("１", False),  # fullwidth digit
             ("1", True),
             (1, True),
             ("01", True),

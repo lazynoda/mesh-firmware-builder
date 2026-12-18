@@ -23,6 +23,8 @@ All notable changes to this project are documented here. The format follows
   environment, not only its label, so typing `t096` finds "Heltec Mesh Node 096"
   (`heltec-mesh-node-t096`)
   ([#6](https://github.com/lazynoda/mesh-firmware-builder/issues/6)).
+- Added a database index on `build_requests(status, finished_at, id)` for faster
+  status polls on large histories.
 
 ### Fixed
 
@@ -38,6 +40,9 @@ All notable changes to this project are documented here. The format follows
   the Jentastic event-channel check treats the option as on only when the
   firmware does (a non-zero integer, so `"00"` is off), and switching language
   after that refusal keeps the status line on the refusal instead of "Ready".
+- Fixing another form error while the channel-0 key refusal is showing now
+  restores the refusal on the status line instead of leaving the stale error
+  behind, and integer `userPrefs.jsonc` keys now accept ASCII digits only.
 
 ## [1.10.0] - 2026-12-09
 

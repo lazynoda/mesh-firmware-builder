@@ -21,7 +21,7 @@ JENTASTIC_EVENT_CHANNEL_PSK_ERROR = (
 def block_position_on_event_channel(value: Any) -> bool:
     """Whether Jentastic compiles the event-channel position block, i.e. what
     the firmware sees: on iff the value parses as an integer (as
-    `jsonc._parse_int_string` does: an int, or a digit-only string) and that
+    `jsonc._parse_int_string` does: an int, or an ASCII digit-only string) and that
     integer is non-zero. So "00", "0", 0, "" and absent are off; "1", 1 and
     "01" are on. `static/app.js` mirrors this rule."""
     try:

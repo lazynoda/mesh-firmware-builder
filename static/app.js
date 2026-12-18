@@ -1056,8 +1056,8 @@ function byteArrayLength(value) {
 }
 
 // What the firmware sees, as on the server (submissions.block_position_on_event_channel,
-// parsed like jsonc._parse_int_string): on iff the value is an integer, or a
-// digit-only string, that is non-zero. "00", "0", 0, "" and absent are off.
+// parsed like jsonc._parse_int_string): on iff the value is an integer, or an
+// ASCII digit-only string, that is non-zero. "00", "0", 0, "" and absent are off.
 function blockPositionOnEventChannel(value) {
   if (typeof value === "number") return Number.isInteger(value) && value !== 0;
   if (typeof value === "string" && /^[0-9]+$/.test(value)) return Number(value) !== 0;
@@ -1573,8 +1573,15 @@ function updatePrefsPreview() {
     if (typeof renderBuildNotes === "function") renderBuildNotes(prefs);
     // A refused submit keeps its status line for as long as its field error
     // shows (a re-render or a language switch must not turn it into "Ready.").
-    if (state.statusIsError && !state.channel0PskError) {
-      setStatusKey("status.ready");
+    // If another status error replaced it and was then fixed, restore the
+    // active refusal text in the current language instead of leaving the stale
+    // error behind.
+    if (state.statusIsError) {
+      if (state.channel0PskError) {
+        setStatus(t("error.eventChannelPsk"), true, "error.eventChannelPsk");
+      } else {
+        setStatusKey("status.ready");
+      }
     }
     return true;
   } catch (error) {
