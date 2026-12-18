@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.12.0] - 2026-12-18
+
 ### Added
 
 - Regional mesh profiles (`profiles/<id>.json` + `profiles/<id>.png`), served at
@@ -16,6 +18,13 @@ All notable changes to this project are documented here. The format follows
   per-block reset and no second step, a `/?profile=<id>` link that
   applies directly, and the initial **España SFN** (`spain-sfn`) profile
   (Refs [#10](https://github.com/lazynoda/mesh-firmware-builder/issues/10)).
+
+### Upgrading
+
+- No database migration.
+- Builder image: no rebuild needed (`docker/` is unchanged).
+- Rebuild and restart `web` and `worker`; the `profiles/` folder ships inside
+  the web image.
 
 ## [1.11.0] - 2026-12-18
 
@@ -662,6 +671,7 @@ First tagged release: the version running on
 
 - AGPL-3.0-only. The firmware patches stay under GPL-3.0.
 
+[1.12.0]: https://github.com/lazynoda/mesh-firmware-builder/compare/v1.11.0...v1.12.0
 [1.11.0]: https://github.com/lazynoda/mesh-firmware-builder/compare/v1.10.0...v1.11.0
 [1.10.0]: https://github.com/lazynoda/mesh-firmware-builder/compare/v1.9.0...v1.10.0
 [1.9.0]: https://github.com/lazynoda/mesh-firmware-builder/compare/v1.8.0...v1.9.0
