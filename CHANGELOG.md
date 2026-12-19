@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.13.0] - 2026-12-19
+
 ### Added
 
 - Frequency slot with a standard preset: the LoRa block has one "Slot de
@@ -34,6 +36,13 @@ All notable changes to this project are documented here. The format follows
 - On screens up to 720 px wide, the "Elegir perfil" / "Choose profile" and
   "Importar userPrefs" / "Import userPrefs" buttons are at least 44 px tall;
   wider screens are unchanged.
+
+### Upgrading
+
+- No database migration.
+- Builder image: no rebuild needed (`docker/` is unchanged).
+- Rebuild and restart `web` and `worker`; `data/lora_slots.json` ships inside
+  both images.
 
 ## [1.12.0] - 2026-12-18
 
@@ -700,6 +709,7 @@ First tagged release: the version running on
 
 - AGPL-3.0-only. The firmware patches stay under GPL-3.0.
 
+[1.13.0]: https://github.com/lazynoda/mesh-firmware-builder/compare/v1.12.0...v1.13.0
 [1.12.0]: https://github.com/lazynoda/mesh-firmware-builder/compare/v1.11.0...v1.12.0
 [1.11.0]: https://github.com/lazynoda/mesh-firmware-builder/compare/v1.10.0...v1.11.0
 [1.10.0]: https://github.com/lazynoda/mesh-firmware-builder/compare/v1.9.0...v1.10.0
